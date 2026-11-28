@@ -26,13 +26,13 @@ Right-click the window or tray icon to check/uncheck any item. Selection and dis
 | CPU | `C` | Processor time in use |
 | Memory | `M` | Physical RAM in use |
 | GPU | `G` | Primary GPU's busiest engine type |
-| Network | `N` | Busiest physical adapter as a share of its link speed |
+| Network | `NW` | Busiest physical adapter as a share of its link speed |
 | NPU | `NPU` | NPU's busiest engine type, when exposed by the driver |
 | Disk activity | `D` | Disk active time |
 | Firmware temperature | `T` | Hottest firmware thermal zone, in °C |
 | Disk space | `S C:76% D:24%` | Used capacity per fixed drive |
 
-The default is `C M G N` (CPU, memory, GPU and network). NPU is optional and starts hidden; enable it from the menu to add `NPU`. The same selection controls the tray strips, in the table's order. Disk capacity has no single percentage, so it appears in the window and hover text rather than as a strip. An unavailable optional measurement is shown as `--` in the window and tooltip. All items can be hidden; the tray remains accessible.
+The default is `C M G NW` (CPU, memory, GPU and network). NPU is optional and starts hidden; enable it from the menu to add `NPU`. The same selection controls the tray strips, in the table's order. Disk capacity has no single percentage, so it appears in the window and hover text rather than as a strip. An unavailable optional measurement is shown as `--` in the window and tooltip. All items can be hidden; the tray remains accessible.
 
 ## Controls
 
@@ -44,7 +44,7 @@ The default is `C M G N` (CPU, memory, GPU and network). NPU is optional and sta
 | Small / Normal / Large | 85% / 100% / 125%, in addition to Windows display scaling |
 | Start with Windows | Toggle this user's login startup entry |
 
-Normal launches have no title bar or taskbar button. The window stays on top. The four-item default is 232 × 26 at 96 DPI; selecting more items changes its width. Readings update every second while the window is visible and every two seconds while hidden.
+Normal launches have no title bar or taskbar button. The window stays on top. The four-item default is 244 × 26 at 96 DPI; selecting more items changes its width. Readings update every second while the window is visible and every two seconds while hidden.
 
 ### Tray graphs
 

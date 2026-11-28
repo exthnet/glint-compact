@@ -380,7 +380,10 @@ mod tests {
             ..Default::default()
         };
         let mut renderer = Renderer::new();
-        for dpi in [67, 81, 96, 144, 192] {
+        for dpi in [96, 144, 192]
+            .into_iter()
+            .flat_map(|dpi| [70, 85, 100, 125, 160].map(move |percent| dpi * percent / 100))
+        {
             let disk_width = renderer.disk_line_width(dpi, &metrics.volumes);
             unsafe {
                 let dc = GetDC(None);
@@ -471,9 +474,9 @@ mod tests {
             },
         );
         let normal = Layout::new(96, shown, 0);
-        assert_eq!((normal.width, normal.height), (232, 26));
+        assert_eq!((normal.width, normal.height), (244, 26));
         let hidpi = Layout::new(192, shown, 0);
-        assert_eq!((hidpi.width, hidpi.height), (464, 52));
+        assert_eq!((hidpi.width, hidpi.height), (488, 52));
         assert_eq!(normal.header_bottom, normal.height);
     }
     #[test]
@@ -492,6 +495,6 @@ mod tests {
             },
         );
         assert!(shown.npu);
-        assert_eq!(Layout::new(96, shown, 0).width, 312);
+        assert_eq!(Layout::new(96, shown, 0).width, 324);
     }
 }

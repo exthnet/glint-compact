@@ -46,7 +46,7 @@ impl Metric {
             Self::Gpu => "G",
             Self::Npu => "NPU",
             Self::Disk => "D",
-            Self::Network => "N",
+            Self::Network => "NW",
             Self::Temperature => "T",
             Self::DiskSpace => "S",
         }
@@ -59,7 +59,11 @@ impl Metric {
         }
     }
     pub fn logical_width(self) -> i32 {
-        if self == Self::Npu { 80 } else { 56 }
+        match self {
+            Self::Npu => 80,
+            Self::Network => 68,
+            _ => 56,
+        }
     }
     pub fn enabled(self, show: &Show) -> bool {
         match self {
@@ -219,7 +223,7 @@ mod tests {
         assert_eq!(npu.tooltip(), "NPU: --");
     }
     #[test]
-    fn defaults_use_n_for_network_and_keep_npu_optional() {
+    fn defaults_distinguish_network_from_optional_npu() {
         let show = Show::default();
         let readings = selected(&Metrics::default(), &show);
         assert_eq!(
@@ -227,7 +231,7 @@ mod tests {
                 .iter()
                 .map(|r| r.metric.short())
                 .collect::<Vec<_>>(),
-            vec!["C", "M", "G", "N"]
+            vec!["C", "M", "G", "NW"]
         );
         assert!(show.network);
         assert!(!show.npu);
