@@ -5,22 +5,23 @@ param(
 $ErrorActionPreference='Stop'
 $target=if($Architecture -eq 'arm64'){'aarch64-pc-windows-msvc'}else{'x86_64-pc-windows-msvc'}
 function Invoke-Cargo {
-    & cargo @args
-    if($LASTEXITCODE -ne 0){throw "Cargo failed ($LASTEXITCODE): $args"}
+    param([Parameter(Mandatory)][string[]]$CargoArguments)
+    & cargo @CargoArguments
+    if($LASTEXITCODE -ne 0){throw "Cargo failed ($LASTEXITCODE): $($CargoArguments -join ' ')"}
 }
 $root=Split-Path $PSScriptRoot -Parent
 Push-Location $root
 try {
     if($Check){
-        Invoke-Cargo fmt --all -- --check
-        Invoke-Cargo clippy --all-targets --locked --target $target -- -D warnings
-        Invoke-Cargo test --all-targets --locked --target $target
+        Invoke-Cargo -CargoArguments @('fmt','--all','--','--check')
+        Invoke-Cargo -CargoArguments @('clippy','--all-targets','--locked','--target',$target,'--','-D','warnings')
+        Invoke-Cargo -CargoArguments @('test','--all-targets','--locked','--target',$target)
     }
     $previousRustFlags=$env:RUSTFLAGS
     try {
         # Link the C runtime into the distributed executable.
         $env:RUSTFLAGS="$previousRustFlags -C target-feature=+crt-static".Trim()
-        Invoke-Cargo build --release --locked --bin glint-compact --target $target
+        Invoke-Cargo -CargoArguments @('build','--release','--locked','--bin','glint-compact','--target',$target)
     } finally {$env:RUSTFLAGS=$previousRustFlags}
     $dist=Join-Path $root 'dist'
     $name="GlintCompact-windows-$Architecture"
