@@ -44,7 +44,7 @@ impl Metric {
             Self::Cpu => "C",
             Self::Memory => "M",
             Self::Gpu => "G",
-            Self::Npu => "NPU",
+            Self::Npu => "N",
             Self::Disk => "D",
             Self::Network => "NW",
             Self::Temperature => "T",
@@ -60,7 +60,6 @@ impl Metric {
     }
     pub fn logical_width(self) -> i32 {
         match self {
-            Self::Npu => 80,
             Self::Network => 68,
             _ => 56,
         }
@@ -219,7 +218,7 @@ mod tests {
         let gpu = readings.iter().find(|r| r.metric == Metric::Gpu).unwrap();
         let npu = readings.iter().find(|r| r.metric == Metric::Npu).unwrap();
         assert_eq!(gpu.text, "G --");
-        assert_eq!(npu.text, "NPU --");
+        assert_eq!(npu.text, "N --");
         assert_eq!(npu.tooltip(), "NPU: --");
     }
     #[test]
@@ -235,7 +234,20 @@ mod tests {
         );
         assert!(show.network);
         assert!(!show.npu);
-        assert_eq!(Metric::Npu.short(), "NPU");
+        assert_eq!(Metric::Npu.short(), "N");
+    }
+    #[test]
+    fn npu_monitoring_preference_is_distinct_from_the_network_default() {
+        let config = crate::config::Config::parse("{\"npu\":true,\"network\":false}");
+        let readings = selected(&Metrics::default(), &config.show);
+        assert_eq!(
+            readings
+                .iter()
+                .map(|r| r.metric.short())
+                .collect::<Vec<_>>(),
+            vec!["C", "M", "G", "N"]
+        );
+        assert_eq!(readings.last().unwrap().metric, Metric::Npu);
     }
     #[test]
     fn disk_space_is_per_drive_and_temperature_keeps_its_unit() {

@@ -495,6 +495,6 @@ mod tests {
             },
         );
         assert!(shown.npu);
-        assert_eq!(Layout::new(96, shown, 0).width, 324);
+        assert_eq!(Layout::new(96, shown, 0).width, 300);
     }
 }
