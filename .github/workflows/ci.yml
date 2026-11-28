@@ -1,0 +1,84 @@
+name: Build and test
+on:
+  push:
+    branches: [compact]
+    tags: ['compact-v*']
+  pull_request:
+    branches: [compact]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        shell: pwsh
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: |
+          if(-not(Get-Command rustup -ErrorAction SilentlyContinue)){
+            $installer=Join-Path $env:RUNNER_TEMP 'rustup-init.exe'
+            Invoke-WebRequest "https://static.rust-lang.org/rustup/dist/$env:RUST_TARGET/rustup-init.exe" -OutFile $installer
+            & $installer -y --no-modify-path --profile minimal --default-toolchain stable
+            if($LASTEXITCODE -ne 0){throw 'Rust install failed'}
+            $env:PATH="$env:USERPROFILE\.cargo\bin;$env:PATH"
+            "$env:USERPROFILE\.cargo\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          if($LASTEXITCODE -ne 0){throw 'Rust setup failed'}
+          rustup default stable
+          rustup target add $env:RUST_TARGET
+          if($LASTEXITCODE -ne 0){throw 'Rust target setup failed'}
+      - name: Check, test and package
+        shell: pwsh
+        run: ./scripts/build.ps1 -Architecture ${{ matrix.arch }} -Check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.arch }}
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/compact-v') && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: windows-*
+          merge-multiple: true
+          path: dist
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#compact-v}"
+          cat dist/*.sha256 > dist/SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt --verify-tag --title "Glint Compact $version" --notes-file "docs/releases/$version.md"

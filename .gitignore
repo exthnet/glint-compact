@@ -1,2 +1,5 @@
 /target
 .claude/plans/
+
+/dist/
+*.pdb

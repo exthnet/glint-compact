@@ -8,16 +8,15 @@
 
 use windows::Win32::Foundation::COLORREF;
 use windows::Win32::Graphics::Gdi::{
-    CreateBitmap, CreateDIBSection, DeleteObject, GetDC, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER,
-    BI_RGB, DIB_RGB_COLORS, HBITMAP,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS,
+    DeleteObject, GetDC, HBITMAP, ReleaseDC,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, GetSystemMetrics, HICON, ICONINFO, SM_CXSMICON,
 };
 
 use crate::render::{
-    alert_color, rgb_parts, Shown, CPU_HUE, DISK_HUE, GPU_HUE, MEMORY_HUE, NETWORK_HUE, NPU_HUE,
-    TEMP_HUE,
+    CPU_HUE, DISK_HUE, GPU_HUE, MEMORY_HUE, NETWORK_HUE, NPU_HUE, Shown, TEMP_HUE, rgb_parts,
 };
 use crate::sampler::Metrics;
 
@@ -25,13 +24,13 @@ use crate::sampler::Metrics;
 /// dark one.
 const LOGO: (u8, u8, u8) = (0x4C, 0x9A, 0xFF);
 
-/// The unfilled part of a bar. Mid grey at partial alpha sits visibly on both
-/// a light and a dark taskbar, which a single opaque shade cannot.
-const TRACK: (u8, u8, u8) = (0x8A, 0x8A, 0x8A);
-/// The track alternates between two shades per row. There are no gap pixels
-/// anywhere — bars use their whole pitch and touch — so this banding is the
-/// only thing keeping five idle strips from reading as one grey slab.
-const TRACK_ALPHA: [u8; 2] = [0xB0, 0x82];
+// Opaque, high-contrast tray-only palette. Window colours stay independent.
+const BACKDROP: (u8, u8, u8) = (8, 10, 14);
+const TRACK: (u8, u8, u8) = (42, 46, 54);
+const CPU_TRAY: (u8, u8, u8) = (80, 230, 255);
+const MEMORY_TRAY: (u8, u8, u8) = (255, 230, 100);
+const GPU_TRAY: (u8, u8, u8) = (145, 255, 120);
+const NPU_TRAY: (u8, u8, u8) = (255, 255, 255);
 
 /// A 32-bit top-down DIB that pixels can be written into directly.
 struct Canvas {
@@ -204,7 +203,8 @@ pub fn signature(metrics: &Metrics, shown: Shown) -> Vec<i32> {
     bars(metrics, shown)
         .iter()
         .map(|(_, percent, _, _)| {
-            ((percent.clamp(0.0, 100.0) / 100.0) * size as f32).round() as i32
+            ((percent.clamp(0.0, 100.0) / 100.0) * (size - 2 * (size / 16).max(1)) as f32 * 255.0)
+                .round() as i32
         })
         .collect()
 }
@@ -217,39 +217,79 @@ pub fn signature(metrics: &Metrics, shown: Shown) -> Vec<i32> {
 ///
 /// Falls back to the static logo when no measurement is selected, so the icon
 /// never becomes an empty square the user cannot find.
+/// Pure raster shared by the live icon, pixel tests and preview generator.
+/// The narrow colour key on the left identifies even a resource at 0%.
+/// Only the separate bar to its right represents utilisation.
+pub fn metric_pixels(size: i32, metrics: &Metrics, shown: Shown) -> Vec<u32> {
+    assert!((16..=64).contains(&size));
+    let readings = bars(metrics, shown);
+    let mut pixels = vec![opaque(BACKDROP); (size * size) as usize];
+    let count = readings.len() as i32;
+    if count == 0 {
+        return pixels;
+    }
+    let marker = (size / 16).max(1);
+    let gutter = (size / 16).max(1);
+    let start = marker + gutter;
+    let width = size - start;
+    let edge = |index: i32| (index * size + count / 2) / count;
+    for (index, (label, percent, _, hue)) in readings.iter().enumerate() {
+        let top = edge(index as i32);
+        let bottom = edge(index as i32 + 1);
+        let separator = if index + 1 < readings.len() { 1 } else { 0 };
+        let height = (bottom - top - separator).max(1);
+        let colour = match *label {
+            "CPU" => CPU_TRAY,
+            "MEM" => MEMORY_TRAY,
+            "GPU" => GPU_TRAY,
+            "NPU" => NPU_TRAY,
+            "DISK" => (255, 180, 120),
+            "NET" => (255, 160, 235),
+            "TEMP" => (215, 255, 100),
+            _ => rgb_parts(*hue),
+        };
+        let exact = (percent.clamp(0.0, 100.0) / 100.0) * width as f32;
+        let whole = exact.floor() as i32;
+        let fraction = exact - whole as f32;
+        for y in top..(top + height).min(size) {
+            for x in 0..marker {
+                pixels[(y * size + x) as usize] = opaque(colour);
+            }
+            for x in 0..width {
+                let c = if x < whole {
+                    colour
+                } else if x == whole && fraction > 0.0 {
+                    blend(TRACK, colour, fraction)
+                } else {
+                    TRACK
+                };
+                pixels[(y * size + start + x) as usize] = opaque(c);
+            }
+        }
+    }
+    pixels
+}
+
+fn opaque((r, g, b): (u8, u8, u8)) -> u32 {
+    0xff00_0000 | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)
+}
+
+fn blend(a: (u8, u8, u8), b: (u8, u8, u8), fraction: f32) -> (u8, u8, u8) {
+    let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * fraction).round() as u8;
+    (mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2))
+}
+
 pub fn metric_icon(metrics: &Metrics, shown: Shown) -> HICON {
-    let bars = bars(metrics, shown);
-    if bars.is_empty() {
+    if bars(metrics, shown).is_empty() {
         return logo_icon();
     }
     let size = icon_size();
     let Some(mut canvas) = Canvas::new(size) else {
         return HICON::default();
     };
-
-    // Rounded edges, so seven strips fill all 16 rows instead of leaving a blank band.
-    let count = bars.len() as i32;
-    let edge = |index: i32| (index * size + count / 2) / count;
-
-    for (index, (_, percent, _, hue)) in bars.iter().enumerate() {
-        let y = edge(index as i32);
-        let pitch = (edge(index as i32 + 1) - y).max(1);
-        canvas.rect(0, y, size, pitch, TRACK, TRACK_ALPHA[index % 2]);
-
-        let color = rgb_parts(alert_color(*percent, *hue));
-        let exact = (percent.clamp(0.0, 100.0) / 100.0) * size as f32;
-        let whole = exact.floor() as i32;
-        if whole > 0 {
-            canvas.rect(0, y, whole, pitch, color, 0xFF);
-        }
-        // Antialias the tip by hand. Sixteen whole pixels is a coarse scale
-        // for a percentage, and a part-lit end pixel reads as a half step
-        // without costing any width.
-        let fraction = exact - whole as f32;
-        if whole < size && fraction > 0.05 {
-            canvas.rect(whole, y, 1, pitch, color, (fraction * 255.0) as u8);
-        }
-    }
+    canvas
+        .buffer()
+        .copy_from_slice(&metric_pixels(size, metrics, shown));
     canvas.into_icon()
 }
 
@@ -275,4 +315,72 @@ pub fn logo_icon() -> HICON {
         );
     }
     canvas.into_icon()
+}
+
+#[cfg(test)]
+mod contrast_tests {
+    use super::*;
+    fn shown() -> Shown {
+        Shown {
+            cpu: true,
+            memory: true,
+            gpu: true,
+            npu: true,
+            disk_activity: false,
+            network: false,
+            temp: false,
+            disk_space: false,
+        }
+    }
+    fn luminance((r, g, b): (u8, u8, u8)) -> f64 {
+        let linear = |c: u8| {
+            let v = c as f64 / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    }
+    #[test]
+    fn all_four_colours_have_strong_contrast_against_track() {
+        for colour in [CPU_TRAY, MEMORY_TRAY, GPU_TRAY, NPU_TRAY] {
+            assert!((luminance(colour) + 0.05) / (luminance(TRACK) + 0.05) >= 7.0);
+        }
+    }
+    #[test]
+    fn zero_usage_has_visible_keys_separators_and_no_filled_bar() {
+        let pixels = metric_pixels(16, &Metrics::default(), shown());
+        for (row, colour) in [CPU_TRAY, MEMORY_TRAY, GPU_TRAY, NPU_TRAY]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(pixels[row * 4 * 16], opaque(colour));
+            assert_eq!(pixels[row * 4 * 16 + 1], opaque(BACKDROP));
+            assert_eq!(pixels[row * 4 * 16 + 2], opaque(TRACK));
+        }
+        for x in 0..16 {
+            assert_eq!(pixels[3 * 16 + x], opaque(BACKDROP));
+        }
+    }
+    #[test]
+    fn full_usage_and_fractional_tips_stay_opaque_at_all_icon_sizes() {
+        for size in [16, 20, 24, 32, 48, 64] {
+            for value in [0.0, 1.0, 7.3, 50.0, 99.9, 100.0] {
+                let m = Metrics {
+                    cpu: value,
+                    memory: value,
+                    gpu: Some(value),
+                    npu: Some(value),
+                    ..Default::default()
+                };
+                let pixels = metric_pixels(size, &m, shown());
+                assert!(pixels.iter().all(|p| p >> 24 == 255));
+                if value == 100.0 {
+                    assert_eq!(pixels[(size - 1) as usize], opaque(CPU_TRAY));
+                }
+            }
+        }
+    }
 }

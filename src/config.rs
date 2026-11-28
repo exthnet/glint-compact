@@ -1,20 +1,19 @@
-//! Settings that survive a restart: `%APPDATA%\glint\config.json`.
+//! Settings that survive a restart: `%APPDATA%\GlintCompact\config.json`.
 //!
-//! The reader and writer are hand-written. The file holds two integers, and a
+//! The reader and writer are hand-written. The file holds flat preferences; a
 //! serialization crate would add dependencies and binary size for no gain.
 //! The reader is deliberately forgiving: a damaged file falls back to the
 //! defaults rather than failing to start.
 
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
     /// The window position, in screen pixels. `None` means "place it above
     /// the tray icon".
     pub position: Option<(i32, i32)>,
     pub show: Show,
-    /// The user chose "don't ask again" at the first-run install prompt.
-    pub install_declined: bool,
+    pub ui_scale: i32,
 }
 
 /// Which measurements the window draws (GLINT-KPI-TOGGLE).
@@ -31,29 +30,38 @@ pub struct Show {
 }
 
 impl Default for Show {
-    /// A new install shows everything the hardware has.
+    /// Default to the four compact utilisation metrics.
     fn default() -> Self {
         Self {
             cpu: true,
             memory: true,
             gpu: true,
             npu: true,
-            disk_activity: true,
-            network: true,
-            temp: true,
-            disk_space: true,
+            disk_activity: false,
+            network: false,
+            temp: false,
+            disk_space: false,
         }
     }
 }
 
-
-/// `%APPDATA%\glint\config.json`, or `None` when `APPDATA` is unset.
+/// `%APPDATA%\GlintCompact\config.json`, or `None` when `APPDATA` is unset.
 pub fn path() -> Option<PathBuf> {
     let appdata = std::env::var_os("APPDATA")?;
     let mut path = PathBuf::from(appdata);
-    path.push("Glint");
+    path.push("GlintCompact");
     path.push("config.json");
     Some(path)
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            position: None,
+            show: Show::default(),
+            ui_scale: 100,
+        }
+    }
 }
 
 impl Config {
@@ -89,11 +97,11 @@ impl Config {
             temp: read_bool(text, "temp").unwrap_or(fallback.temp),
             disk_space: read_bool(text, "diskSpace").unwrap_or(fallback.disk_space),
         };
-        let install_declined = read_str(text, "installPrompt") == Some("declined");
+        let ui_scale = read_int(text, "uiScale").unwrap_or(100).clamp(70, 160);
         Self {
             position,
             show,
-            install_declined,
+            ui_scale,
         }
     }
 
@@ -102,6 +110,10 @@ impl Config {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
+        let _ = std::fs::write(&path, self.serialize());
+    }
+
+    pub fn serialize(&self) -> String {
         let mut text = String::from("{\n");
         if let Some((x, y)) = self.position {
             text.push_str(&format!("  \"x\": {x},\n  \"y\": {y},\n"));
@@ -118,8 +130,9 @@ impl Config {
             show.temp,
             show.disk_space
         ));
-        text.push_str("}\n");
-        let _ = std::fs::write(&path, text);
+        text = text.trim_end().to_string();
+        text.push_str(&format!(",\n  \"uiScale\": {}\n}}\n", self.ui_scale));
+        text
     }
 }
 
@@ -130,11 +143,6 @@ fn value_after<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let rest = &text[at + quoted.len()..];
     let colon = rest.find(':')?;
     Some(rest[colon + 1..].trim_start())
-}
-
-fn read_str<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    let value = value_after(text, key)?.strip_prefix('"')?;
-    Some(&value[..value.find('"')?])
 }
 
 fn read_bool(text: &str, key: &str) -> Option<bool> {

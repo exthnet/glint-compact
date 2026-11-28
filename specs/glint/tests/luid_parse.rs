@@ -1,8 +1,6 @@
 //! Traces: GLINT-LUID-PARSE (canonical spec: specs/glint/spec.md)
 
-use glint::luid::{
-    engine_family, parse_engine_instance, AdapterLuid, EngineInstance, ParseError,
-};
+use glint::luid::{AdapterLuid, EngineInstance, ParseError, engine_family, parse_engine_instance};
 
 #[test]
 fn parses_the_spec_example() {
@@ -64,9 +62,8 @@ fn parses_a_two_digit_engine_index() {
 
 #[test]
 fn parses_a_nonzero_high_part() {
-    let got =
-        parse_engine_instance("luid_0x0000ABCD_0x12345678_phys_1_eng_0_engtype_VideoDecode")
-            .unwrap();
+    let got = parse_engine_instance("luid_0x0000ABCD_0x12345678_phys_1_eng_0_engtype_VideoDecode")
+        .unwrap();
     assert_eq!(
         got.luid,
         AdapterLuid {

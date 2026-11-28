@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use crate::luid::{parse_engine_instance, AdapterLuid};
+use crate::luid::{AdapterLuid, parse_engine_instance};
 use crate::pdh::{Counter, PdhError, Query};
 use crate::wddm;
 
@@ -363,7 +363,7 @@ impl Sampler {
         if self.has_temp {
             metrics.temp = self.read_temp();
         }
-        if self.ticks % NET_LINKS_EVERY == 0 {
+        if self.ticks.is_multiple_of(NET_LINKS_EVERY) {
             read_net_links(&mut self.net_links);
         }
         // Every tick, the first included, so the next one has a baseline.
@@ -520,8 +520,8 @@ fn base_clock_mhz() -> u32 {
 }
 
 fn registry_mhz() -> Option<u32> {
-    use windows::core::{w, PCWSTR};
-    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD};
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::{PCWSTR, w};
 
     let mut value = 0u32;
     let mut size = size_of::<u32>() as u32;
@@ -545,7 +545,7 @@ fn registry_mhz() -> Option<u32> {
 
 fn power_max_mhz() -> Option<u32> {
     use windows::Win32::System::Power::{
-        CallNtPowerInformation, ProcessorInformation, PROCESSOR_POWER_INFORMATION,
+        CallNtPowerInformation, PROCESSOR_POWER_INFORMATION, ProcessorInformation,
     };
     use windows::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
 
@@ -566,7 +566,10 @@ fn power_max_mhz() -> Option<u32> {
     if status.0 != 0 {
         return None;
     }
-    buffer.first().map(|first| first.MaxMhz).filter(|mhz| *mhz > 0)
+    buffer
+        .first()
+        .map(|first| first.MaxMhz)
+        .filter(|mhz| *mhz > 0)
 }
 
 fn read_memory(metrics: &mut Metrics) {
@@ -590,10 +593,10 @@ const DRIVE_FIXED: u32 = 3;
 
 /// List every fixed drive and its space. Called once every 30 s.
 fn read_volumes(out: &mut Vec<Volume>) {
-    use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{
         GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives,
     };
+    use windows::core::PCWSTR;
 
     out.clear();
     let mask = unsafe { GetLogicalDrives() };

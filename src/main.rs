@@ -4,16 +4,18 @@
 //! Use the `sample` or `spike` binaries for console output.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use windows::core::w;
-use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, HANDLE};
 use windows::Win32::System::Threading::CreateMutexW;
+use windows::core::w;
 
 /// Hold the single-instance mutex for as long as the app runs.
-struct SingleInstance;
+struct SingleInstance(HANDLE);
 
 impl Drop for SingleInstance {
     fn drop(&mut self) {
-        glint::install::release_instance();
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
     }
 }
 
@@ -22,7 +24,7 @@ impl Drop for SingleInstance {
 /// The name is per session (`Local\`), so two signed-in users each get their
 /// own tray icon.
 fn claim_single_instance() -> Option<SingleInstance> {
-    let handle = unsafe { CreateMutexW(None, true, w!(r"Local\glint.instance")) };
+    let handle = unsafe { CreateMutexW(None, true, w!(r"Local\glint.compact.instance")) };
     let Ok(handle) = handle else {
         return None;
     };
@@ -33,8 +35,7 @@ fn claim_single_instance() -> Option<SingleInstance> {
         }
         return None;
     }
-    glint::install::hold_instance(handle);
-    Some(SingleInstance)
+    Some(SingleInstance(handle))
 }
 
 fn main() {
@@ -42,26 +43,22 @@ fn main() {
         // A second launch is not an error. The first instance owns the icon.
         return;
     };
-    // Debug builds skip the prompt so `cargo run` does not nag.
-    if !cfg!(debug_assertions) && !glint::install::is_installed() && glint::install::offer() {
-        return;
-    }
     if let Err(error) = glint::window::run() {
-        report(&format!("glint could not start.\n\n{error}"));
+        report(&format!("Glint Compact could not start.\n\n{error}"));
     }
 }
 
 /// Show a message box. A windows-subsystem binary has no console to print to.
 fn report(text: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     use windows::core::PCWSTR;
-    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
 
     let body: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
         MessageBoxW(
             None,
             PCWSTR(body.as_ptr()),
-            w!("Glint"),
+            w!("Glint Compact"),
             MB_OK | MB_ICONERROR,
         );
     }

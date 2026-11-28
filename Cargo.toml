@@ -1,8 +1,13 @@
 [package]
-name = "glint"
-version = "0.4.1"
+name = "glint-compact"
+version = "0.1.0"
 edition = "2024"
 license = "MIT"
+description = "Compact Windows tray and always-on-top hardware monitor"
+repository = "https://github.com/exthnet/glint-compact"
+
+[lib]
+name = "glint"
 
 # The spec doctrine keeps requirement tests beside the spec they trace to.
 [[test]]

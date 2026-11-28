@@ -4,50 +4,49 @@
 //! button. DWM rounds its corners. All state lives in one `App`, and the
 //! window procedure reaches it through `GWLP_USERDATA`.
 
-use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_ROUND,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, InvalidateRect, MonitorFromPoint, MonitorFromRect, MonitorFromWindow,
-    HBRUSH, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, PAINTSTRUCT,
+    BeginPaint, EndPaint, HBRUSH, HMONITOR, InvalidateRect, MONITOR_DEFAULTTONEAREST,
+    MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint, MonitorFromRect, MonitorFromWindow,
+    PAINTSTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
-    GetDpiForMonitor, GetDpiForWindow, SetProcessDpiAwarenessContext,
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
+    AdjustWindowRectExForDpi, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor,
+    GetDpiForWindow, MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconGetRect, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP,
-    NIM_ADD,
-    NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER,
-    NOTIFYICON_VERSION_4,
+    NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
+    NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER,
+    Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyMenu, DestroyWindow, DispatchMessageW, GetMessageW,
-    GetWindowLongPtrW, GetWindowRect, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, RegisterWindowMessageW, SendMessageW, WINDOW_STYLE, WS_EX_TOPMOST, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TrackPopupMenu, TranslateMessage, DestroyIcon, GWLP_USERDATA,
-    HICON, HTCAPTION,
-    HWND_TOPMOST, IDC_ARROW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG,
-    PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, SWP_NOACTIVATE,
-    SW_HIDE, SW_SHOWNOACTIVATE, TPM_RIGHTBUTTON,
-    WM_COMMAND, WM_NOTIFY, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_PAINT,
-    WM_POWERBROADCAST, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
+    DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, GetWindowRect,
+    HICON, HTCAPTION, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED, MF_SEPARATOR,
+    MF_STRING, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PostMessageW, PostQuitMessage,
+    RegisterClassExW, RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CONTEXTMENU,
+    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_TIMER,
+    WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
+use windows::core::{PCWSTR, PWSTR, w};
 
 use windows::Win32::UI::Controls::{
-    InitCommonControlsEx, ICC_WIN95_CLASSES, INITCOMMONCONTROLSEX, NMTTDISPINFOW, TTTOOLINFOW,
-    TOOLTIPS_CLASSW, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_NEWTOOLRECTW, TTN_GETDISPINFOW, TTS_ALWAYSTIP,
-    TTS_NOPREFIX,
+    ICC_WIN95_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, NMTTDISPINFOW, TOOLTIPS_CLASSW,
+    TTF_SUBCLASS, TTM_ADDTOOLW, TTM_NEWTOOLRECTW, TTN_GETDISPINFOW, TTS_ALWAYSTIP, TTS_NOPREFIX,
+    TTTOOLINFOW,
 };
 
 use crate::config::Config;
-use crate::render::{contains, Hardware, Layout, Renderer, Shown};
+use crate::readout::{self, Metric};
+use crate::render::{Hardware, Layout, Renderer, Shown, contains};
 use crate::sampler::{Histories, Metrics, Sampler};
 
 /// The message the tray sends for icon events.
@@ -70,20 +69,11 @@ const EDGE_GAP: i32 = 8;
 const MENU_STARTUP: usize = 102;
 const MENU_RESET_POSITION: usize = 103;
 const MENU_EXIT: usize = 104;
-const MENU_CPU: usize = 110;
-const MENU_MEMORY: usize = 111;
-const MENU_GPU: usize = 112;
-const MENU_NPU: usize = 113;
-const MENU_DISK_ACTIVITY: usize = 114;
-const MENU_DISK_SPACE: usize = 115;
 const MENU_HIDE: usize = 116;
-const MENU_DONATE: usize = 117;
-const MENU_NETWORK: usize = 118;
-const MENU_TEMP: usize = 119;
-const MENU_INSTALL: usize = 120;
-
-/// The maintainer's local NPR member station, the same link BlabberStack uses.
-const DONATE_URL: PCWSTR = w!("https://www.kuaf.com/donate");
+const MENU_FIRST_ITEM: usize = 200;
+const MENU_SIZE_SMALL: usize = 121;
+const MENU_SIZE_NORMAL: usize = 122;
+const MENU_SIZE_LARGE: usize = 123;
 
 pub struct App {
     window: HWND,
@@ -127,7 +117,7 @@ impl App {
         }
 
         let instance: HINSTANCE = unsafe { GetModuleHandleW(None)? }.into();
-        let class = w!("glint.window");
+        let class = w!("glint.compact.window");
         let mut wnd_class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(window_proc),
@@ -148,10 +138,20 @@ impl App {
 
         let window = unsafe {
             CreateWindowExW(
-                WS_EX_TOOLWINDOW,
+                // Inspection mode lets desktop UI tools discover this otherwise
+                // taskbar-free tool window. Normal launches stay tray-only.
+                if std::env::args().any(|arg| arg == "--inspect-ui") {
+                    Default::default()
+                } else {
+                    WS_EX_TOOLWINDOW
+                },
                 class,
-                w!("Glint"),
-                WS_POPUP,
+                w!("Glint Compact"),
+                if std::env::args().any(|arg| arg == "--inspect-ui") {
+                    WS_OVERLAPPEDWINDOW
+                } else {
+                    WS_POPUP
+                },
                 0,
                 0,
                 10,
@@ -203,6 +203,7 @@ impl App {
         app.create_tooltips();
         app.add_tray_icon();
         app.set_poll_rate(POLL_HIDDEN_MS);
+        app.show();
         Ok(app)
     }
 
@@ -227,7 +228,10 @@ impl App {
 
     // ------------------------------------------------------- the tray icon ----
 
-    fn tray_data(&self, flags: windows::Win32::UI::Shell::NOTIFY_ICON_DATA_FLAGS) -> NOTIFYICONDATAW {
+    fn tray_data(
+        &self,
+        flags: windows::Win32::UI::Shell::NOTIFY_ICON_DATA_FLAGS,
+    ) -> NOTIFYICONDATAW {
         NOTIFYICONDATAW {
             cbSize: size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: self.window,
@@ -246,7 +250,7 @@ impl App {
         // tooltip unless it is asked for, and the app draws no pop-up of its
         // own. Without it the hover text never appears.
         let mut data = self.tray_data(NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP);
-        write_tip(&mut data.szTip, "Glint");
+        write_tip(&mut data.szTip, "Glint Compact");
         let added = unsafe { Shell_NotifyIconW(NIM_ADD, &data) }.as_bool();
         if !added {
             unsafe {
@@ -281,37 +285,37 @@ impl App {
     fn update_tray(&mut self) {
         let shown = self.shown();
         let signature = crate::trayicon::signature(&self.metrics, shown);
-        if signature == self.tray_signature {
-            return;
-        }
+        let changed = signature != self.tray_signature;
         self.tray_signature = signature;
-
-        // One line per strip, top to bottom in the same order, because the
-        // icon itself has no room to label them.
-        let readings = crate::trayicon::readings(&self.metrics, shown);
-        let mut text = String::with_capacity(64);
-        for (label, value, unit) in &readings {
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(&format!("{label:<4} {value:>3.0}{unit}"));
-        }
-        if text.is_empty() {
-            text.push_str("Glint - right click to choose measurements");
-        }
-
-        let fresh = crate::trayicon::metric_icon(&self.metrics, shown);
+        // Tooltip values must refresh even when the graph quantises to the same pixels.
+        let text = readout::selected(&self.metrics, &shown)
+            .iter()
+            .map(|r| r.tooltip())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let text = if text.is_empty() {
+            "Glint Compact - right click to choose items"
+        } else {
+            &text
+        };
         let previous = self.icon;
+        let fresh = if changed {
+            crate::trayicon::metric_icon(&self.metrics, shown)
+        } else {
+            HICON::default()
+        };
         if !fresh.is_invalid() {
             self.icon = fresh;
         }
-
-        let mut data = self.tray_data(NIF_TIP | NIF_ICON | NIF_SHOWTIP);
-        write_tip(&mut data.szTip, &text);
+        let mut flags = NIF_TIP | NIF_SHOWTIP;
+        if !fresh.is_invalid() {
+            flags |= NIF_ICON;
+        }
+        let mut data = self.tray_data(flags);
+        write_tip(&mut data.szTip, text);
         unsafe {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
         }
-
         if !fresh.is_invalid() && !previous.is_invalid() {
             unsafe {
                 let _ = DestroyIcon(previous);
@@ -371,13 +375,13 @@ impl App {
     /// The layout the current settings and metrics ask for (GLINT-FIT).
     fn wanted_layout(&mut self) -> Layout {
         let shown = self.shown();
+        let dpi = self.dpi * self.config.ui_scale as u32 / 100;
         let disk_width = if shown.disk_space {
-            self.renderer
-                .disk_line_width(self.dpi, &self.metrics.volumes)
+            self.renderer.disk_line_width(dpi, &self.metrics.volumes)
         } else {
             0
         };
-        Layout::new(self.dpi, shown, disk_width)
+        Layout::new(dpi, shown, disk_width)
     }
 
     /// Re-measure at the current DPI. Nothing moves until `apply_bounds`.
@@ -387,14 +391,31 @@ impl App {
 
     /// Move the window to `(x, y)` at the current layout size, on top.
     fn apply_bounds(&self, x: i32, y: i32) {
+        let mut bounds = RECT {
+            left: 0,
+            top: 0,
+            right: self.layout.width,
+            bottom: self.layout.height,
+        };
+        if std::env::args().any(|arg| arg == "--inspect-ui") {
+            unsafe {
+                let _ = AdjustWindowRectExForDpi(
+                    &mut bounds,
+                    WS_OVERLAPPEDWINDOW,
+                    false,
+                    Default::default(),
+                    self.dpi,
+                );
+            }
+        }
         unsafe {
             let _ = SetWindowPos(
                 self.window,
                 Some(HWND_TOPMOST),
                 x,
                 y,
-                self.layout.width,
-                self.layout.height,
+                bounds.right - bounds.left,
+                bounds.bottom - bounds.top,
                 SWP_NOACTIVATE,
             );
             let _ = InvalidateRect(Some(self.window), None, false);
@@ -415,7 +436,7 @@ impl App {
                 WS_EX_TOPMOST,
                 TOOLTIPS_CLASSW,
                 PCWSTR::null(),
-                WS_POPUP | WINDOW_STYLE((TTS_ALWAYSTIP | TTS_NOPREFIX) as u32),
+                WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP | TTS_NOPREFIX),
                 0,
                 0,
                 0,
@@ -438,7 +459,12 @@ impl App {
                     lpszText: PWSTR(usize::MAX as *mut u16), // LPSTR_TEXTCALLBACKW
                     ..Default::default()
                 };
-                SendMessageW(tooltip, TTM_ADDTOOLW, None, Some(LPARAM((&raw const info) as isize)));
+                SendMessageW(
+                    tooltip,
+                    TTM_ADDTOOLW,
+                    None,
+                    Some(LPARAM((&raw const info) as isize)),
+                );
             }
         }
     }
@@ -629,59 +655,43 @@ impl App {
             };
         // GLINT-KPI-TOGGLE: a check mark per measurement. GPU and NPU appear
         // only when the hardware does, so no item is offered that does nothing.
-        let ticked = |on: bool| {
-            MF_STRING
-                | if on {
-                    MF_CHECKED
-                } else {
-                    Default::default()
-                }
-        };
+        let ticked = |on: bool| MF_STRING | if on { MF_CHECKED } else { Default::default() };
         let show = self.config.show;
         unsafe {
-            let _ = AppendMenuW(menu, ticked(show.cpu), MENU_CPU, w!("CPU"));
-            let _ = AppendMenuW(menu, ticked(show.memory), MENU_MEMORY, w!("Memory"));
-            if self.sampler.has_gpu() {
-                let _ = AppendMenuW(menu, ticked(show.gpu), MENU_GPU, w!("GPU"));
+            for (index, metric) in Metric::ALL.into_iter().enumerate() {
+                let label: Vec<u16> = metric.label().encode_utf16().chain([0]).collect();
+                let _ = AppendMenuW(
+                    menu,
+                    ticked(metric.enabled(&show)),
+                    MENU_FIRST_ITEM + index,
+                    PCWSTR(label.as_ptr()),
+                );
             }
-            if self.sampler.has_npu() {
-                let _ = AppendMenuW(menu, ticked(show.npu), MENU_NPU, w!("NPU"));
-            }
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+            let _ = AppendMenuW(menu, MF_STRING, MENU_HIDE, w!("Hide window"));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
             let _ = AppendMenuW(
                 menu,
-                ticked(show.disk_activity),
-                MENU_DISK_ACTIVITY,
-                w!("Disk activity"),
+                ticked(self.config.ui_scale == 85),
+                MENU_SIZE_SMALL,
+                w!("Small (85%)"),
             );
-            if self.sampler.has_network() {
-                let _ = AppendMenuW(menu, ticked(show.network), MENU_NETWORK, w!("Network"));
-            }
-            if self.sampler.has_temp() {
-                let _ = AppendMenuW(menu, ticked(show.temp), MENU_TEMP, w!("Temperature"));
-            }
             let _ = AppendMenuW(
                 menu,
-                ticked(show.disk_space),
-                MENU_DISK_SPACE,
-                w!("Disk space"),
+                ticked(self.config.ui_scale == 100),
+                MENU_SIZE_NORMAL,
+                w!("Normal (100%)"),
+            );
+            let _ = AppendMenuW(
+                menu,
+                ticked(self.config.ui_scale == 125),
+                MENU_SIZE_LARGE,
+                w!("Large (125%)"),
             );
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            let _ = AppendMenuW(menu, MF_STRING, MENU_HIDE, w!("Hide"));
-            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            if !crate::install::is_installed() {
-                let _ = AppendMenuW(menu, MF_STRING, MENU_INSTALL, w!("Install for me"));
-            }
             let _ = AppendMenuW(menu, startup_flags, MENU_STARTUP, w!("Start with Windows"));
             let _ = AppendMenuW(menu, MF_STRING, MENU_RESET_POSITION, w!("Reset position"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            // Sits above Exit on purpose, sharing the separator already there:
-            // one more line, no new section (GLINT-DONATE).
-            let _ = AppendMenuW(
-                menu,
-                MF_STRING,
-                MENU_DONATE,
-                w!("\u{2665}  Like this? Tip my local NPR station"),
-            );
             let _ = AppendMenuW(menu, MF_STRING, MENU_EXIT, w!("Exit"));
 
             // The menu needs the foreground, or it will not dismiss properly.
@@ -700,20 +710,12 @@ impl App {
     }
 
     fn on_command(&mut self, id: usize) {
-        let show = &mut self.config.show;
-        let toggled = match id {
-            MENU_CPU => Some(&mut show.cpu),
-            MENU_MEMORY => Some(&mut show.memory),
-            MENU_GPU => Some(&mut show.gpu),
-            MENU_NPU => Some(&mut show.npu),
-            MENU_DISK_ACTIVITY => Some(&mut show.disk_activity),
-            MENU_NETWORK => Some(&mut show.network),
-            MENU_TEMP => Some(&mut show.temp),
-            MENU_DISK_SPACE => Some(&mut show.disk_space),
-            _ => None,
-        };
-        if let Some(flag) = toggled {
-            *flag = !*flag;
+        if let Some(metric) = id
+            .checked_sub(MENU_FIRST_ITEM)
+            .and_then(|index| Metric::ALL.get(index))
+            .copied()
+        {
+            metric.toggle(&mut self.config.show);
             self.config.save();
             self.tray_signature.clear();
             self.update_tray();
@@ -725,13 +727,16 @@ impl App {
         }
 
         match id {
-            MENU_DONATE => shell_open(DONATE_URL),
             MENU_HIDE => self.hide(),
-            MENU_INSTALL => {
-                if crate::install::confirm_install() && crate::install::install_and_relaunch() {
-                    unsafe {
-                        let _ = DestroyWindow(self.window);
-                    }
+            MENU_SIZE_SMALL | MENU_SIZE_NORMAL | MENU_SIZE_LARGE => {
+                self.config.ui_scale = match id {
+                    MENU_SIZE_SMALL => 85,
+                    MENU_SIZE_LARGE => 125,
+                    _ => 100,
+                };
+                self.config.save();
+                if self.visible {
+                    self.refit();
                 }
             }
             MENU_STARTUP => set_startup_enabled(!startup_enabled()),
@@ -1002,11 +1007,7 @@ fn work_area(monitor: HMONITOR) -> Option<RECT> {
 
 fn write_tip(buffer: &mut [u16; 128], text: &str) {
     buffer.fill(0);
-    for (slot, unit) in buffer
-        .iter_mut()
-        .take(127)
-        .zip(text.encode_utf16())
-    {
+    for (slot, unit) in buffer.iter_mut().take(127).zip(text.encode_utf16()) {
         *slot = unit;
     }
 }
@@ -1018,7 +1019,7 @@ fn write_tip(buffer: &mut [u16; 128], text: &str) {
 /// nowhere else, so without this the call silently does nothing: it reports
 /// failure only through a return value under 32, which is easy to miss.
 fn shell_open(url: PCWSTR) {
-    use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -1031,10 +1032,10 @@ fn shell_open(url: PCWSTR) {
 // --------------------------------------------- start with Windows ----------
 
 const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-const RUN_VALUE: PCWSTR = w!("Glint");
+const RUN_VALUE: PCWSTR = w!("Glint Compact");
 
 fn startup_enabled() -> bool {
-    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
 
     let mut size = 0u32;
     let status = unsafe {
@@ -1071,12 +1072,13 @@ pub fn repoint_startup(exe: &std::path::Path) {
 /// `Some(path)` writes the Run value, `None` deletes it.
 fn write_startup(exe: Option<&std::path::Path>) {
     use windows::Win32::System::Registry::{
-        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
-        KEY_SET_VALUE, REG_SZ,
+        HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegDeleteValueW,
+        RegOpenKeyExW, RegSetValueExW,
     };
 
     let mut key = HKEY::default();
-    let opened = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, None, KEY_SET_VALUE, &mut key) };
+    let opened =
+        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, None, KEY_SET_VALUE, &mut key) };
     if opened.is_err() {
         return;
     }
@@ -1084,9 +1086,8 @@ fn write_startup(exe: Option<&std::path::Path>) {
         // The path is quoted, so a space in it cannot split the command.
         let quoted = format!("\"{}\"", exe.display());
         let units: Vec<u16> = quoted.encode_utf16().chain(std::iter::once(0)).collect();
-        let bytes = unsafe {
-            std::slice::from_raw_parts(units.as_ptr().cast::<u8>(), units.len() * 2)
-        };
+        let bytes =
+            unsafe { std::slice::from_raw_parts(units.as_ptr().cast::<u8>(), units.len() * 2) };
         unsafe {
             let _ = RegSetValueExW(key, RUN_VALUE, None, REG_SZ, Some(bytes));
         }

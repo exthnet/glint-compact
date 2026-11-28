@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use glint::adapters::{self, AdapterKind};
-use glint::luid::{engine_family, parse_engine_instance, AdapterLuid};
+use glint::luid::{AdapterLuid, engine_family, parse_engine_instance};
 use glint::pdh::Query;
 use glint::wddm::{self, WddmAdapter};
 
@@ -59,8 +59,8 @@ fn risk_c() {
 }
 
 fn base_clock_from_registry() -> Option<u32> {
-    use windows::core::{w, PCWSTR};
-    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD};
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::{PCWSTR, w};
 
     let mut value = 0u32;
     let mut size = size_of::<u32>() as u32;
@@ -75,16 +75,12 @@ fn base_clock_from_registry() -> Option<u32> {
             Some(&mut size),
         )
     };
-    if status.is_ok() {
-        Some(value)
-    } else {
-        None
-    }
+    if status.is_ok() { Some(value) } else { None }
 }
 
 fn max_mhz_from_power() -> Option<(u32, u32, u32)> {
     use windows::Win32::System::Power::{
-        CallNtPowerInformation, ProcessorInformation, PROCESSOR_POWER_INFORMATION,
+        CallNtPowerInformation, PROCESSOR_POWER_INFORMATION, ProcessorInformation,
     };
     use windows::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
 

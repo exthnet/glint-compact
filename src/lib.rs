@@ -2,9 +2,9 @@
 
 pub mod adapters;
 pub mod config;
-pub mod install;
 pub mod luid;
 pub mod pdh;
+pub mod readout;
 pub mod render;
 pub mod sampler;
 pub mod trayicon;

@@ -1,99 +1,85 @@
-# glint
+# Glint Compact
 
-A tray system monitor for Windows. The tray icon is a live bar chart of CPU,
-memory, GPU, NPU, disk, network and temperature, and clicking it opens a small borderless window
-with the numbers behind it. Pick which measurements to show from the right
-click menu; both the icon and the window follow. The window stays open and on
-top until it is minimized, and a hidden window costs almost nothing.
+[日本語](README.ja.md) · [Download](https://github.com/exthnet/glint-compact/releases/latest) · [Upstream Glint](https://github.com/Cyronius/glint)
 
-![The glint window and its tray icon under load while a download moves the network strip](docs/demo.gif)
+A small Windows hardware monitor with a **single-row, always-on-top window** and **high-contrast tray graphs**. Choose which measurements to display from the right-click menu.
 
-The tray strip under the window is shown at 3x. Seven strips, top to bottom: CPU, memory, GPU, NPU, disk activity, network, temperature.
-Each fills to its current reading and turns amber at 80% (80 °C for temperature) and red at 95%. Hover for the numbers.
-Network is the busiest adapter's share of its link speed, so it reads low on a fast link. Temp is the hottest
-firmware thermal zone, not the CPU die, which Windows does not expose without a driver.
+![Rendered compact readout examples](docs/compact.png)
 
-![Glint window](docs/screenshot.png)
+This is an independent, MIT-licensed fork of [Cyronius/glint v0.4.1](https://github.com/Cyronius/glint/tree/v0.4.1). The sampler and native Windows integration derive from the original; the compact renderer, selection plumbing, tray contrast and distribution workflow are changed here. It is not an official upstream release.
 
-## Build and run
+## Install
 
-```
-cargo build --release
-target\release\glint.exe
-```
+Download a ZIP from [Releases](https://github.com/exthnet/glint-compact/releases/latest), extract it, then run `GlintCompact.exe`:
 
-The release binary is about 200 KB. Private memory stays near 6.2 MB, and a
-hidden window costs between 0.05% and 0.4% of one core depending on how much
-the readings are moving.
+- **arm64**: Snapdragon and other Windows on ARM PCs.
+- **x64**: Intel/AMD Windows PCs.
 
-The window opens in the lower right corner, clear of the taskbar.
+The ZIP contains the executable, documentation and license. Releases include SHA-256 checksums. The binaries are unsigned. No administrator rights are needed for the app's preferences or startup entry.
+
+## Choose your measurements
+
+Right-click the window or tray icon to check/uncheck any item. Selection and display size are saved; the window grows or shrinks to fit.
+
+| Item | Window label | Reading |
+| --- | --- | --- |
+| CPU | `C` | Processor time in use |
+| Memory | `M` | Physical RAM in use |
+| GPU | `G` | Primary GPU's busiest engine type |
+| NPU | `N` | NPU's busiest engine type, when exposed by the driver |
+| Disk activity | `D` | Disk active time |
+| Network | `NET` | Busiest physical adapter as a share of its link speed |
+| Firmware temperature | `T` | Hottest firmware thermal zone, in °C |
+| Disk space | `S C:76% D:24%` | Used capacity per fixed drive |
+
+The default is `C M G N`. The same selection controls the tray strips, in the table's order. Disk capacity has no single percentage, so it appears in the window and hover text rather than as a strip. An unavailable optional measurement is shown as `--` in the window and tooltip. All items can be hidden; the tray remains accessible.
+
+## Controls
 
 | Action | Result |
-|--------|--------|
-| Watch the tray icon | One bar per measurement, filled to the current reading |
-| Left click the tray icon | Show the window, or hide it when it is open |
-| Right click the tray icon | Choose measurements, Hide, Start with Windows, Reset position, tip link, Exit |
-| Task Manager button | Open Task Manager, left of the minimize button |
-| Minimize button | Hide the window; hover for a tooltip |
-| Drag the header | Move the window; the position is remembered |
+| --- | --- |
+| Drag anywhere on the window | Move it; the position is saved |
+| Left-click tray icon | Show/hide the window |
+| Right-click window/tray | Select items, size, startup, hide, reset position, or exit |
+| Small / Normal / Large | 85% / 100% / 125%, in addition to Windows display scaling |
+| Start with Windows | Toggle this user's login startup entry |
 
-The right click menu carries a check mark per measurement — CPU, Memory, GPU,
-NPU, Disk activity, Network, Temperature, Disk space. GPU, NPU, Network and
-Temperature appear only when the hardware does. The window is exactly as large as the measurements it draws, so hiding
-rows makes it smaller, the tray icon loses the matching strip, and the choice
-survives a restart.
+Normal launches have no title bar or taskbar button. The window stays on top. The four-item default is 232 × 26 at 96 DPI; selecting more items changes its width. Readings update every second while the window is visible and every two seconds while hidden.
 
-Disk space has no strip in the icon, because it is per drive and has no single
-value a bar could show. It appears in the window as one line of percentages.
+### Tray graphs
 
-Turn everything off and the window says how to get a row back:
+![Rendered tray examples at zero, typical and high load](docs/tray.png)
 
-![The window with no measurements selected](docs/empty-state.png)
+The narrow colour marks at the left identify the rows even at zero load. Only the bar **to the right** of each mark represents utilisation. The background is opaque, with dark separators and bright colours. Above: synthetic examples enlarged for clarity, plus native 16-pixel versions.
 
-There is no taskbar button and no title bar, so **Exit** in the right click
-menu is how to quit.
+## Hardware and interpretation
 
-Settings live in `%APPDATA%\glint\config.json`.
+Windows x64 or ARM64 and working performance counters are required. Hardware telemetry has been checked on a Snapdragon X2 Elite PC running Windows 11. The code is built/tested separately for both architectures; hardware sensor behaviour on other PCs is not implied by those tests.
 
-The menu's last line before **Exit** links to
-[KUAF](https://www.kuaf.com/donate), the maintainer's local NPR member
-station. It is a nudge, not a toll — glint is free and the link is the only
-thing asking for anything.
+- CPU uses `% Processor Time`; Task Manager may use a different utilisation metric.
+- GPU/NPU discovery uses WDDM; the NPU needs a compatible driver exposing compute-adapter counters. A low or zero reading is not proof that an AI application used the NPU.
+- Network is a percentage of link speed, not MB/s. It is not the sum of all adapters.
+- Temperature is a firmware thermal zone, **not CPU core temperature**. The meaning depends on the PC manufacturer. Current telemetry percentages and temperature are clamped to 0–100 by the inherited sampler.
+- Disk capacity is sampled approximately every 30 visible ticks (about 60 seconds when the window is hidden).
 
-## Probe binaries
+## Preferences and coexistence
 
-| Command | What it answers |
-|---------|-----------------|
-| `cargo run --release --bin spike` | Adapter discovery, PDH cost, CPU base clock |
-| `cargo run --release --bin spike -- --watch` | A 30 s live table, to compare with Task Manager |
-| `cargo run --release --bin wildcard` | Whether a PDH wildcard counter re-expands |
-| `cargo run --release --bin sample` | The sampler, as console output |
-| `cargo run --release --bin cpucheck` | How `% Processor Utility` reacts to clock boost |
-| `cargo run --release --bin netcheck` | Per-adapter send and receive rates against link speed |
-| `cargo run --release --bin netcheck -- iftable` | The adapter table the Network row reads, and what it costs |
+Settings are stored at `%APPDATA%\GlintCompact\config.json`. Startup uses the `Glint Compact` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The original app's configuration, startup value and single-instance mutex are separate.
 
-## Tests
+The startup entry remembers the full executable path. If you move the app, turn “Start with Windows” off and on again. To remove it, disable startup, exit, and remove the extracted folder. The preferences folder can be removed separately if desired.
 
-```
-cargo test
+## Build and test
+
+Install Rust stable and Visual Studio C++ build tools with the Windows SDK and the desired MSVC architecture. From a developer PowerShell:
+
+```powershell
+rustup component add rustfmt clippy
+rustup target add aarch64-pc-windows-msvc # or x86_64-pc-windows-msvc
+./scripts/build.ps1 -Architecture arm64 -Check
 ```
 
-Two requirements earn automated tests: `GLINT-LUID-PARSE` and `GLINT-CONFIG-PARSE`.
-Every other requirement carries a manual procedure in the spec.
+The script formats/checks nothing in place: it validates formatting, runs Clippy/tests, then creates a release ZIP under `dist/`. On the CI workflow, native x64 and ARM64 Windows runners each run the checks and build their own package. Pushing a `compact-v*` tag publishes a release only after both builds succeed. See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
 
-## Spec
+## License and credits
 
-`specs/glint/spec.md` is authoritative. It holds the requirements, the
-manual procedures, and the design notes that explain why the app uses WDDM
-rather than DXCore, GDI rather than Direct2D, and a live tray icon rather than
-a Windows 11 Widgets Board provider.
-
-## Requirements
-
-No external crates beyond `windows`. Windows 10 or later. Rust stable, MSVC
-target. The NPU row needs WDDM 2.9 for `D3DKMTEnumAdapters3`; without it the
-row is simply absent.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+MIT; see [LICENSE](LICENSE). Original Glint copyright © 2026 Cyrus Attoun. Compact changes copyright © 2026 Glint Compact contributors. The original README is preserved as [UPSTREAM-README.md](UPSTREAM-README.md); inherited specs document the upstream design.

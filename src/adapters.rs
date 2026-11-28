@@ -5,13 +5,13 @@
 //! the NPU. DXCore answers that: an NPU reports the generic machine-learning
 //! attribute and does not report the Direct3D 12 graphics attribute.
 
-use windows::core::GUID;
 use windows::Win32::Foundation::LUID;
 use windows::Win32::Graphics::DXCore::{
+    DXCORE_ADAPTER_ATTRIBUTE_D3D12_CORE_COMPUTE, DXCORE_ADAPTER_ATTRIBUTE_D3D12_GRAPHICS,
     DXCoreAdapterProperty, DXCoreCreateAdapterFactory, DriverDescription, IDXCoreAdapter,
     IDXCoreAdapterFactory, IDXCoreAdapterList, InstanceLuid, IsHardware, IsIntegrated,
-    DXCORE_ADAPTER_ATTRIBUTE_D3D12_CORE_COMPUTE, DXCORE_ADAPTER_ATTRIBUTE_D3D12_GRAPHICS,
 };
+use windows::core::GUID;
 
 use crate::luid::AdapterLuid;
 
@@ -38,7 +38,10 @@ pub struct Adapter {
 }
 
 /// Read one fixed-size property of an adapter.
-fn property<T: Copy + Default>(adapter: &IDXCoreAdapter, which: DXCoreAdapterProperty) -> Option<T> {
+fn property<T: Copy + Default>(
+    adapter: &IDXCoreAdapter,
+    which: DXCoreAdapterProperty,
+) -> Option<T> {
     let mut out = T::default();
     let read = unsafe {
         adapter.GetProperty(

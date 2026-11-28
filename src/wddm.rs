@@ -9,10 +9,10 @@
 //! `KMTQAITYPE_ADAPTERREGISTRYINFO` carries the friendly name.
 
 use windows::Wdk::Graphics::Direct3D::{
-    D3DKMTCloseAdapter, D3DKMTEnumAdapters2, D3DKMTEnumAdapters3, D3DKMTQueryAdapterInfo,
     D3DKMT_ADAPTERINFO, D3DKMT_ADAPTERREGISTRYINFO, D3DKMT_ADAPTERTYPE, D3DKMT_CLOSEADAPTER,
-    D3DKMT_ENUMADAPTERS2, D3DKMT_ENUMADAPTERS3, D3DKMT_ENUMADAPTERS_FILTER,
-    D3DKMT_QUERYADAPTERINFO, KMTQAITYPE_ADAPTERREGISTRYINFO, KMTQAITYPE_ADAPTERTYPE,
+    D3DKMT_ENUMADAPTERS_FILTER, D3DKMT_ENUMADAPTERS2, D3DKMT_ENUMADAPTERS3,
+    D3DKMT_QUERYADAPTERINFO, D3DKMTCloseAdapter, D3DKMTEnumAdapters2, D3DKMTEnumAdapters3,
+    D3DKMTQueryAdapterInfo, KMTQAITYPE_ADAPTERREGISTRYINFO, KMTQAITYPE_ADAPTERTYPE,
 };
 
 use crate::luid::AdapterLuid;
@@ -72,11 +72,7 @@ fn query<T: Default>(
         PrivateDriverDataSize: size_of::<T>() as u32,
     };
     let status = unsafe { D3DKMTQueryAdapterInfo(&raw mut request) };
-    if status.0 == 0 {
-        Some(out)
-    } else {
-        None
-    }
+    if status.0 == 0 { Some(out) } else { None }
 }
 
 fn name_of(handle: u32) -> String {

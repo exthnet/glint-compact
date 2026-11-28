@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use glint::luid::{parse_engine_instance, AdapterLuid};
+use glint::luid::{AdapterLuid, parse_engine_instance};
 use glint::pdh::Query;
 use glint::sampler::Sampler;
 use glint::wddm;

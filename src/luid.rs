@@ -50,9 +50,7 @@ fn take_hex(s: &str) -> Result<(u32, &str), ParseError> {
 /// Read decimal digits at the start of `s`.
 /// Returns the value and the rest of `s`.
 fn take_dec(s: &str) -> Option<(u32, &str)> {
-    let end = s
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(s.len());
+    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
     if end == 0 {
         return None;
     }
