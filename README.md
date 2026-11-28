@@ -32,9 +32,15 @@ Right-click the window or tray icon to check/uncheck any item. Selection and dis
 | Firmware temperature | `T` | Hottest firmware thermal zone, in °C |
 | Disk space | `S C:76% D:24%` | Used capacity per fixed drive |
 
-The default is `C M G NW` (CPU, memory, GPU and network). NPU is optional and starts hidden; enable it from the menu to add `N`. The same selection controls the tray strips, in the table's order. Disk capacity has no single percentage, so it appears in the window and hover text rather than as a strip. An unavailable optional measurement is shown as `--` in the window and tooltip. All items can be hidden; the tray remains accessible.
+The default is `C M G NW` (CPU, memory, GPU and network). NPU is optional and starts hidden; enable it from the menu to add `N`. The same selection controls the tray strips, in the saved order (initially the table's order). Disk capacity has no single percentage, so it appears in the window and hover text rather than as a strip. An unavailable optional measurement is shown as `--` in the window and tooltip. All items can be hidden; the tray remains accessible.
 
 For an NPU-focused display, uncheck Network and check NPU: `C M G N`. `NW` always means Network; `N` always means NPU.
+
+## Customise the order
+
+Right-click the window or tray, then choose **Order → item → Move left / up in tray** or **Move right / down in tray**. Moves swap neighbouring visible items. The window runs left-to-right; the tray and tooltip use the same order from top to bottom. Moves beyond either end are disabled.
+
+The order is saved and restored after restarting, including the positions of hidden items. **Order → Reset order** restores the default sequence without changing which items are enabled. Disk capacity remains window/tooltip-only.
 
 ## Controls
 

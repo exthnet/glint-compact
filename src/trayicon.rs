@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, GetSystemMetrics, HICON, ICONINFO, SM_CXSMICON,
 };
 
-use crate::readout::{self, Metric};
+use crate::readout::{self, Metric, Order};
 use crate::render::{Shown, metric_hue, rgb_parts};
 use crate::sampler::Metrics;
 
@@ -154,7 +154,15 @@ fn icon_size() -> i32 {
 /// Disk space is left out on purpose: it is per drive, so it has no single
 /// value a bar could show.
 fn bars(metrics: &Metrics, shown: Shown) -> Vec<(&'static str, f32, &'static str, COLORREF)> {
-    readout::selected(metrics, &shown)
+    bars_ordered(metrics, shown, Order::default())
+}
+
+fn bars_ordered(
+    metrics: &Metrics,
+    shown: Shown,
+    order: Order,
+) -> Vec<(&'static str, f32, &'static str, COLORREF)> {
+    readout::selected_ordered(metrics, &shown, order)
         .into_iter()
         .filter(|r| r.metric != Metric::DiskSpace)
         .map(|reading| {
@@ -197,12 +205,20 @@ pub fn readings(metrics: &Metrics, shown: Shown) -> Vec<(&'static str, f32, &'st
 /// what makes an idle machine free: a CPU jittering between 0% and 2% maps to
 /// the same zero-height bar, so nothing is redrawn.
 pub fn signature(metrics: &Metrics, shown: Shown) -> Vec<i32> {
+    signature_ordered(metrics, shown, Order::default())
+}
+
+pub fn signature_ordered(metrics: &Metrics, shown: Shown, order: Order) -> Vec<i32> {
     let size = icon_size();
-    bars(metrics, shown)
+    bars_ordered(metrics, shown, order)
         .iter()
-        .map(|(_, percent, _, _)| {
-            ((percent.clamp(0.0, 100.0) / 100.0) * (size - 2 * (size / 16).max(1)) as f32 * 255.0)
-                .round() as i32
+        .flat_map(|(_, value, _, hue)| {
+            let fraction = ((value.clamp(0.0, 100.0) / 100.0)
+                * (size - 2 * (size / 16).max(1)) as f32
+                * 255.0)
+                .round() as i32;
+            // Include identity: equal readings in a different order still redraw.
+            [hue.0 as i32, fraction]
         })
         .collect()
 }
@@ -219,8 +235,12 @@ pub fn signature(metrics: &Metrics, shown: Shown) -> Vec<i32> {
 /// The narrow colour key on the left identifies even a resource at 0%.
 /// Only the separate bar to its right represents utilisation.
 pub fn metric_pixels(size: i32, metrics: &Metrics, shown: Shown) -> Vec<u32> {
+    metric_pixels_ordered(size, metrics, shown, Order::default())
+}
+
+pub fn metric_pixels_ordered(size: i32, metrics: &Metrics, shown: Shown, order: Order) -> Vec<u32> {
     assert!((16..=64).contains(&size));
-    let readings = bars(metrics, shown);
+    let readings = bars_ordered(metrics, shown, order);
     let mut pixels = vec![opaque(BACKDROP); (size * size) as usize];
     let count = readings.len() as i32;
     if count == 0 {
@@ -278,7 +298,11 @@ fn blend(a: (u8, u8, u8), b: (u8, u8, u8), fraction: f32) -> (u8, u8, u8) {
 }
 
 pub fn metric_icon(metrics: &Metrics, shown: Shown) -> HICON {
-    if bars(metrics, shown).is_empty() {
+    metric_icon_ordered(metrics, shown, Order::default())
+}
+
+pub fn metric_icon_ordered(metrics: &Metrics, shown: Shown, order: Order) -> HICON {
+    if bars_ordered(metrics, shown, order).is_empty() {
         return logo_icon();
     }
     let size = icon_size();
@@ -287,7 +311,7 @@ pub fn metric_icon(metrics: &Metrics, shown: Shown) -> HICON {
     };
     canvas
         .buffer()
-        .copy_from_slice(&metric_pixels(size, metrics, shown));
+        .copy_from_slice(&metric_pixels_ordered(size, metrics, shown, order));
     canvas.into_icon()
 }
 
@@ -318,6 +342,40 @@ pub fn logo_icon() -> HICON {
 #[cfg(test)]
 mod contrast_tests {
     use super::*;
+    #[test]
+    fn equal_readings_still_change_pixels_signature_and_tooltip_order_after_reordering() {
+        let show = Shown {
+            npu: true,
+            network: false,
+            ..Shown::default()
+        };
+        let metrics = Metrics {
+            cpu: 0.0,
+            memory: 0.0,
+            gpu: Some(0.0),
+            npu: Some(0.0),
+            ..Default::default()
+        };
+        let order = Order::from_keys(["npu", "gpu", "cpu", "memory"]);
+        assert_ne!(
+            signature_ordered(&metrics, show, order),
+            signature_ordered(&metrics, show, Order::default())
+        );
+        let pixels = metric_pixels_ordered(16, &metrics, show, order);
+        assert_eq!(pixels[0], opaque(NPU_TRAY));
+        assert_eq!(pixels[4 * 16], opaque(GPU_TRAY));
+        assert_eq!(pixels[8 * 16], opaque(CPU_TRAY));
+        assert_eq!(pixels[12 * 16], opaque(MEMORY_TRAY));
+        assert_eq!(
+            readout::selected_ordered(&metrics, &show, order)[0].tooltip(),
+            "NPU: 0%"
+        );
+        let labels: Vec<_> = bars_ordered(&metrics, show, order)
+            .into_iter()
+            .map(|b| b.0)
+            .collect();
+        assert_eq!(labels, vec!["NPU", "GPU", "CPU", "MEM"]);
+    }
     #[test]
     fn every_selection_changes_tray_count_and_order_with_the_window() {
         for mask in 0u16..256 {

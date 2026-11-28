@@ -5,6 +5,7 @@
 //! The reader is deliberately forgiving: a damaged file falls back to the
 //! defaults rather than failing to start.
 
+use crate::readout::Order;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,6 +15,7 @@ pub struct Config {
     pub position: Option<(i32, i32)>,
     pub show: Show,
     pub ui_scale: i32,
+    pub order: Order,
 }
 
 /// Which measurements the window draws (GLINT-KPI-TOGGLE).
@@ -60,6 +62,7 @@ impl Default for Config {
             position: None,
             show: Show::default(),
             ui_scale: 100,
+            order: Order::default(),
         }
     }
 }
@@ -98,10 +101,12 @@ impl Config {
             disk_space: read_bool(text, "diskSpace").unwrap_or(fallback.disk_space),
         };
         let ui_scale = read_int(text, "uiScale").unwrap_or(100).clamp(70, 160);
+        let order = read_order(text);
         Self {
             position,
             show,
             ui_scale,
+            order,
         }
     }
 
@@ -131,9 +136,34 @@ impl Config {
             show.disk_space
         ));
         text = text.trim_end().to_string();
-        text.push_str(&format!(",\n  \"uiScale\": {}\n}}\n", self.ui_scale));
+        let order = self
+            .order
+            .items()
+            .iter()
+            .map(|m| format!("\"{}\"", m.key()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        text.push_str(&format!(
+            ",\n  \"uiScale\": {},\n  \"order\": [{}]\n}}\n",
+            self.ui_scale, order
+        ));
         text
     }
+}
+
+fn read_order(text: &str) -> Order {
+    let Some(values) = value_after(text, "order")
+        .and_then(|v| v.strip_prefix('['))
+        .and_then(|v| v.split_once(']'))
+        .map(|v| v.0)
+    else {
+        return Order::default();
+    };
+    Order::from_keys(
+        values
+            .split(',')
+            .filter_map(|v| v.trim().strip_prefix('"').and_then(|v| v.strip_suffix('"'))),
+    )
 }
 
 /// Find `"key"` and return the text that follows its colon.

@@ -1,5 +1,5 @@
 //! Compact, single-line GDI renderer. Derived from Glint 0.4.1 (MIT).
-use crate::readout::{self, Metric};
+use crate::readout::{self, Metric, Order};
 use crate::sampler::{Histories, Metrics, Volume};
 use windows::Win32::Foundation::{COLORREF, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -91,6 +91,7 @@ pub struct Layout {
     pub header_bottom: i32,
     pub shown: Shown,
     pub disk_width: i32,
+    pub order: Order,
 }
 
 fn scale(value: i32, dpi: u32) -> i32 {
@@ -121,6 +122,7 @@ impl Layout {
             header_bottom: height,
             shown,
             disk_width,
+            order: Order::default(),
         }
     }
     pub fn cell_width(&self, metric: Metric) -> i32 {
@@ -129,6 +131,10 @@ impl Layout {
         } else {
             scale(metric.logical_width(), self.dpi)
         }
+    }
+    pub fn with_order(mut self, order: Order) -> Self {
+        self.order = order;
+        self
     }
 }
 
@@ -241,7 +247,7 @@ impl Renderer {
         if self.dc.is_invalid() || self.bitmap.is_invalid() {
             return;
         }
-        let readings = readout::selected(m, &l.shown);
+        let readings = readout::selected_ordered(m, &l.shown, l.order);
         unsafe {
             let brush = CreateSolidBrush(BACKGROUND);
             FillRect(

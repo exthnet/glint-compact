@@ -27,14 +27,15 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
     DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, GetWindowRect,
-    HICON, HTCAPTION, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED, MF_SEPARATOR,
-    MF_STRING, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PostMessageW, PostQuitMessage,
-    RegisterClassExW, RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CONTEXTMENU,
-    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_TIMER,
-    WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    HICON, HTCAPTION, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED, MF_GRAYED,
+    MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
+    PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SendMessageW, SetForegroundWindow, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
+    WINDOW_STYLE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_NOTIFY,
+    WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, PWSTR, w};
 
@@ -71,6 +72,8 @@ const MENU_RESET_POSITION: usize = 103;
 const MENU_EXIT: usize = 104;
 const MENU_HIDE: usize = 116;
 const MENU_FIRST_ITEM: usize = 200;
+const MENU_RESET_ORDER: usize = 130;
+const MENU_FIRST_MOVE: usize = 400;
 const MENU_SIZE_SMALL: usize = 121;
 const MENU_SIZE_NORMAL: usize = 122;
 const MENU_SIZE_LARGE: usize = 123;
@@ -179,7 +182,8 @@ impl App {
                     },
                 ),
                 0,
-            ),
+            )
+            .with_order(config.order),
             sampler,
             metrics: Metrics::default(),
             history: Histories::default(),
@@ -284,11 +288,11 @@ impl App {
     /// only after the shell has been handed the new one.
     fn update_tray(&mut self) {
         let shown = self.shown();
-        let signature = crate::trayicon::signature(&self.metrics, shown);
+        let signature = crate::trayicon::signature_ordered(&self.metrics, shown, self.config.order);
         let changed = signature != self.tray_signature;
         self.tray_signature = signature;
         // Tooltip values must refresh even when the graph quantises to the same pixels.
-        let text = readout::selected(&self.metrics, &shown)
+        let text = readout::selected_ordered(&self.metrics, &shown, self.config.order)
             .iter()
             .map(|r| r.tooltip())
             .collect::<Vec<_>>()
@@ -300,7 +304,7 @@ impl App {
         };
         let previous = self.icon;
         let fresh = if changed {
-            crate::trayicon::metric_icon(&self.metrics, shown)
+            crate::trayicon::metric_icon_ordered(&self.metrics, shown, self.config.order)
         } else {
             HICON::default()
         };
@@ -381,7 +385,7 @@ impl App {
         } else {
             0
         };
-        Layout::new(dpi, shown, disk_width)
+        Layout::new(dpi, shown, disk_width).with_order(self.config.order)
     }
 
     /// Re-measure at the current DPI. Nothing moves until `apply_bounds`.
@@ -658,13 +662,70 @@ impl App {
         let ticked = |on: bool| MF_STRING | if on { MF_CHECKED } else { Default::default() };
         let show = self.config.show;
         unsafe {
-            for (index, metric) in Metric::ALL.into_iter().enumerate() {
+            for metric in self.config.order.items().iter().copied() {
+                let index = Metric::ALL.iter().position(|m| *m == metric).unwrap();
                 let label: Vec<u16> = metric.label().encode_utf16().chain([0]).collect();
                 let _ = AppendMenuW(
                     menu,
                     ticked(metric.enabled(&show)),
                     MENU_FIRST_ITEM + index,
                     PCWSTR(label.as_ptr()),
+                );
+            }
+            if let Ok(order_menu) = CreatePopupMenu() {
+                let visible: Vec<Metric> = self
+                    .config
+                    .order
+                    .items()
+                    .iter()
+                    .copied()
+                    .filter(|m| m.enabled(&show))
+                    .collect();
+                for (position, metric) in visible.iter().copied().enumerate() {
+                    if let Ok(item_menu) = CreatePopupMenu() {
+                        let index = Metric::ALL.iter().position(|m| *m == metric).unwrap();
+                        let left_flags = MF_STRING
+                            | if position == 0 {
+                                MF_GRAYED
+                            } else {
+                                Default::default()
+                            };
+                        let right_flags = MF_STRING
+                            | if position + 1 == visible.len() {
+                                MF_GRAYED
+                            } else {
+                                Default::default()
+                            };
+                        let _ = AppendMenuW(
+                            item_menu,
+                            left_flags,
+                            MENU_FIRST_MOVE + index * 2,
+                            w!("Move left / up in tray"),
+                        );
+                        let _ = AppendMenuW(
+                            item_menu,
+                            right_flags,
+                            MENU_FIRST_MOVE + index * 2 + 1,
+                            w!("Move right / down in tray"),
+                        );
+                        let label: Vec<u16> = metric.label().encode_utf16().chain([0]).collect();
+                        let _ = AppendMenuW(
+                            order_menu,
+                            MF_STRING | MF_POPUP,
+                            item_menu.0 as usize,
+                            PCWSTR(label.as_ptr()),
+                        );
+                    }
+                }
+                if !visible.is_empty() {
+                    let _ = AppendMenuW(order_menu, MF_SEPARATOR, 0, PCWSTR::null());
+                }
+                let _ = AppendMenuW(order_menu, MF_STRING, MENU_RESET_ORDER, w!("Reset order"));
+                let _ = AppendMenuW(
+                    menu,
+                    MF_STRING | MF_POPUP,
+                    order_menu.0 as usize,
+                    w!("Order"),
                 );
             }
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
@@ -716,17 +777,29 @@ impl App {
             .copied()
         {
             metric.toggle(&mut self.config.show);
-            self.config.save();
-            self.tray_signature.clear();
-            self.update_tray();
-            // Hidden, the next `show()` measures from scratch anyway.
-            if self.visible {
-                self.refit();
-            }
+            self.refresh_preferences();
             return;
         }
 
+        if let Some(offset) = id
+            .checked_sub(MENU_FIRST_MOVE)
+            .filter(|offset| *offset < Metric::ALL.len() * 2)
+        {
+            let metric = Metric::ALL[offset / 2];
+            if self
+                .config
+                .order
+                .move_visible(&self.config.show, metric, offset % 2 == 0)
+            {
+                self.refresh_preferences();
+            }
+            return;
+        }
         match id {
+            MENU_RESET_ORDER => {
+                self.config.order = Default::default();
+                self.refresh_preferences();
+            }
             MENU_HIDE => self.hide(),
             MENU_SIZE_SMALL | MENU_SIZE_NORMAL | MENU_SIZE_LARGE => {
                 self.config.ui_scale = match id {
@@ -751,6 +824,15 @@ impl App {
                 let _ = DestroyWindow(self.window);
             },
             _ => {}
+        }
+    }
+
+    fn refresh_preferences(&mut self) {
+        self.config.save();
+        self.tray_signature.clear();
+        self.update_tray();
+        if self.visible {
+            self.refit();
         }
     }
 

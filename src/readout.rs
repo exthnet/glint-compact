@@ -39,6 +39,18 @@ impl Metric {
             Self::DiskSpace => "Disk space (window)",
         }
     }
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::Memory => "memory",
+            Self::Gpu => "gpu",
+            Self::Npu => "npu",
+            Self::Disk => "diskActivity",
+            Self::Network => "network",
+            Self::Temperature => "temp",
+            Self::DiskSpace => "diskSpace",
+        }
+    }
     pub fn short(self) -> &'static str {
         match self {
             Self::Cpu => "C",
@@ -103,6 +115,64 @@ impl Metric {
     }
 }
 
+/// A complete permutation, including hidden items so re-enabling them is stable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Order([Metric; 8]);
+
+impl Default for Order {
+    fn default() -> Self {
+        Self(Metric::ALL)
+    }
+}
+
+impl Order {
+    pub fn items(&self) -> &[Metric; 8] {
+        &self.0
+    }
+    pub fn from_keys<'a>(keys: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut items = Metric::ALL;
+        let mut count = 0;
+        for key in keys {
+            if let Some(metric) = Metric::ALL.into_iter().find(|metric| metric.key() == key)
+                && !items[..count].contains(&metric)
+            {
+                items[count] = metric;
+                count += 1;
+            }
+        }
+        for metric in Metric::ALL {
+            if !items[..count].contains(&metric) {
+                items[count] = metric;
+                count += 1;
+            }
+        }
+        Self(items)
+    }
+    /// Swap with the neighbouring visible item; hidden positions do not block movement.
+    pub fn move_visible(&mut self, show: &Show, metric: Metric, earlier: bool) -> bool {
+        let visible: Vec<usize> = self
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.enabled(show))
+            .map(|(i, _)| i)
+            .collect();
+        let Some(index) = visible.iter().position(|&i| self.0[i] == metric) else {
+            return false;
+        };
+        let neighbour = if earlier {
+            index.checked_sub(1)
+        } else {
+            index.checked_add(1).filter(|i| *i < visible.len())
+        };
+        let Some(neighbour) = neighbour else {
+            return false;
+        };
+        self.0.swap(visible[index], visible[neighbour]);
+        true
+    }
+}
+
 #[derive(Debug)]
 pub struct Reading {
     pub metric: Metric,
@@ -127,7 +197,12 @@ impl Reading {
 }
 
 pub fn selected(metrics: &Metrics, show: &Show) -> Vec<Reading> {
-    Metric::ALL
+    selected_ordered(metrics, show, Order::default())
+}
+
+pub fn selected_ordered(metrics: &Metrics, show: &Show, order: Order) -> Vec<Reading> {
+    order
+        .0
         .into_iter()
         .filter(|metric| metric.enabled(show))
         .map(|metric| {
@@ -167,6 +242,51 @@ pub fn selected(metrics: &Metrics, show: &Show) -> Vec<Reading> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn move_visible_uses_visible_neighbours_and_stops_at_the_edges() {
+        let show = Show {
+            npu: true,
+            network: false,
+            ..Show::default()
+        };
+        let mut order = Order::default();
+        let initial = order;
+        assert!(!order.move_visible(&show, Metric::Cpu, true));
+        assert!(!order.move_visible(&show, Metric::Npu, false));
+        assert!(!order.move_visible(&show, Metric::Network, true));
+        assert_eq!(order, initial);
+        assert!(order.move_visible(&show, Metric::Npu, true));
+        let metrics = Metrics::default();
+        let sequence = selected_ordered(&metrics, &show, order)
+            .into_iter()
+            .map(|r| r.metric)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            sequence,
+            vec![Metric::Cpu, Metric::Memory, Metric::Npu, Metric::Gpu]
+        );
+        assert!(order.move_visible(&show, Metric::Npu, false));
+        assert_eq!(order, initial);
+    }
+    #[test]
+    fn reenabled_items_keep_their_saved_slot_instead_of_appending() {
+        let order = Order::from_keys(["npu", "gpu", "cpu", "memory"]);
+        let mut show = Show {
+            network: false,
+            ..Show::default()
+        };
+        let metrics = Metrics::default();
+        assert_eq!(
+            selected_ordered(&metrics, &show, order)[0].metric,
+            Metric::Gpu
+        );
+        Metric::Npu.toggle(&mut show);
+        let readings = selected_ordered(&metrics, &show, order);
+        assert_eq!(
+            readings.iter().map(|r| r.metric).collect::<Vec<_>>(),
+            vec![Metric::Npu, Metric::Gpu, Metric::Cpu, Metric::Memory]
+        );
+    }
     #[test]
     fn every_subset_has_exactly_the_selected_items_in_a_stable_order() {
         for mask in 0u16..256 {

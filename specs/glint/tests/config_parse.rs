@@ -5,6 +5,7 @@ fn position_scale_and_visibility_survive_save_format() {
     let config = Config {
         position: Some((-1200, 48)),
         ui_scale: 85,
+        order: Default::default(),
         show: glint::config::Show {
             memory: false,
             ..Default::default()
@@ -33,4 +34,57 @@ fn only_requested_metrics_are_enabled_by_default() {
     let show = Config::default().show;
     assert!(show.cpu && show.memory && show.gpu && show.network);
     assert!(!show.npu && !show.disk_activity && !show.temp && !show.disk_space);
+}
+
+#[test]
+fn custom_order_and_selection_survive_save_format() {
+    let config =
+        Config::parse(r#"{"npu":true,"network":false,"order":["npu","gpu","cpu","memory"]}"#);
+    assert_eq!(Config::parse(&config.serialize()), config);
+    assert!(config.show.npu && !config.show.network);
+    assert_eq!(config.order.items()[0], glint::readout::Metric::Npu);
+}
+
+#[test]
+fn partial_duplicate_or_unknown_order_is_repaired_to_a_complete_permutation() {
+    use glint::readout::Metric;
+    let config = Config::parse(r#"{"order":["npu","npu","not-a-metric","cpu"]}"#);
+    assert_eq!(
+        config.order.items(),
+        &[
+            Metric::Npu,
+            Metric::Cpu,
+            Metric::Memory,
+            Metric::Gpu,
+            Metric::Network,
+            Metric::Disk,
+            Metric::Temperature,
+            Metric::DiskSpace
+        ]
+    );
+    for metric in Metric::ALL {
+        assert_eq!(
+            config
+                .order
+                .items()
+                .iter()
+                .filter(|m| **m == metric)
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn old_or_malformed_preferences_keep_default_order_without_resetting_selection() {
+    use glint::readout::Order;
+    for text in [
+        r#"{"npu":true,"network":false}"#,
+        r#"{"npu":true,"network":false,"order":5}"#,
+        r#"{"npu":true,"network":false,"order":["npu"}"#,
+    ] {
+        let config = Config::parse(text);
+        assert_eq!(config.order, Order::default());
+        assert!(config.show.npu && !config.show.network);
+    }
 }
