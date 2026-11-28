@@ -31,6 +31,6 @@ fn extreme_scale_cannot_create_unusable_window() {
 #[test]
 fn only_requested_metrics_are_enabled_by_default() {
     let show = Config::default().show;
-    assert!(show.cpu && show.memory && show.gpu && show.npu);
-    assert!(!show.disk_activity && !show.network && !show.temp && !show.disk_space);
+    assert!(show.cpu && show.memory && show.gpu && show.network);
+    assert!(!show.npu && !show.disk_activity && !show.temp && !show.disk_space);
 }

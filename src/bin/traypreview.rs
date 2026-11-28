@@ -1,16 +1,7 @@
 use glint::{render::Shown, sampler::Metrics, trayicon::metric_pixels};
 fn main() {
     let dir = std::env::args().nth(1).expect("output directory");
-    let shown = Shown {
-        cpu: true,
-        memory: true,
-        gpu: true,
-        npu: true,
-        disk_activity: false,
-        network: false,
-        temp: false,
-        disk_space: false,
-    };
+    let shown = Shown::default();
     for (name, values) in [
         ("idle", [0.0, 0.0, 0.0, 0.0]),
         ("typical", [12.0, 68.0, 3.0, 0.0]),
@@ -21,7 +12,7 @@ fn main() {
                 cpu: values[0],
                 memory: values[1],
                 gpu: Some(values[2]),
-                npu: Some(values[3]),
+                network: Some(values[3]),
                 ..Default::default()
             };
             let mut data = format!("P6\n{size} {size}\n255\n").into_bytes();

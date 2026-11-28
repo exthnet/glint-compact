@@ -479,7 +479,10 @@ mod tests {
     #[test]
     fn unavailable_npu_keeps_an_explicit_slot() {
         let shown = Shown::resolve(
-            &crate::config::Show::default(),
+            &crate::config::Show {
+                npu: true,
+                ..Default::default()
+            },
             Hardware {
                 gpu: false,
                 npu: false,
@@ -489,6 +492,6 @@ mod tests {
             },
         );
         assert!(shown.npu);
-        assert_eq!(Layout::new(96, shown, 0).width, 232);
+        assert_eq!(Layout::new(96, shown, 0).width, 312);
     }
 }

@@ -36,9 +36,9 @@ impl Default for Show {
             cpu: true,
             memory: true,
             gpu: true,
-            npu: true,
+            npu: false,
             disk_activity: false,
-            network: false,
+            network: true,
             temp: false,
             disk_space: false,
         }

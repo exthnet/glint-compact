@@ -26,13 +26,13 @@ Right-click the window or tray icon to check/uncheck any item. Selection and dis
 | CPU | `C` | Processor time in use |
 | Memory | `M` | Physical RAM in use |
 | GPU | `G` | Primary GPU's busiest engine type |
-| NPU | `N` | NPU's busiest engine type, when exposed by the driver |
+| Network | `N` | Busiest physical adapter as a share of its link speed |
+| NPU | `NPU` | NPU's busiest engine type, when exposed by the driver |
 | Disk activity | `D` | Disk active time |
-| Network | `NET` | Busiest physical adapter as a share of its link speed |
 | Firmware temperature | `T` | Hottest firmware thermal zone, in °C |
 | Disk space | `S C:76% D:24%` | Used capacity per fixed drive |
 
-The default is `C M G N`. The same selection controls the tray strips, in the table's order. Disk capacity has no single percentage, so it appears in the window and hover text rather than as a strip. An unavailable optional measurement is shown as `--` in the window and tooltip. All items can be hidden; the tray remains accessible.
+The default is `C M G N` (CPU, memory, GPU and network). NPU is optional and starts hidden; enable it from the menu to add `NPU`. The same selection controls the tray strips, in the table's order. Disk capacity has no single percentage, so it appears in the window and hover text rather than as a strip. An unavailable optional measurement is shown as `--` in the window and tooltip. All items can be hidden; the tray remains accessible.
 
 ## Controls
 

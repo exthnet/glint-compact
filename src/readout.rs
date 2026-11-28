@@ -20,9 +20,9 @@ impl Metric {
         Self::Cpu,
         Self::Memory,
         Self::Gpu,
+        Self::Network,
         Self::Npu,
         Self::Disk,
-        Self::Network,
         Self::Temperature,
         Self::DiskSpace,
     ];
@@ -44,9 +44,9 @@ impl Metric {
             Self::Cpu => "C",
             Self::Memory => "M",
             Self::Gpu => "G",
-            Self::Npu => "N",
+            Self::Npu => "NPU",
             Self::Disk => "D",
-            Self::Network => "NET",
+            Self::Network => "N",
             Self::Temperature => "T",
             Self::DiskSpace => "S",
         }
@@ -59,7 +59,7 @@ impl Metric {
         }
     }
     pub fn logical_width(self) -> i32 {
-        if self == Self::Network { 80 } else { 56 }
+        if self == Self::Npu { 80 } else { 56 }
     }
     pub fn enabled(self, show: &Show) -> bool {
         match self {
@@ -207,12 +207,31 @@ mod tests {
     }
     #[test]
     fn unavailable_hardware_is_explicit_and_never_claims_zero_percent() {
-        let readings = selected(&Metrics::default(), &Show::default());
+        let show = Show {
+            npu: true,
+            ..Show::default()
+        };
+        let readings = selected(&Metrics::default(), &show);
         let gpu = readings.iter().find(|r| r.metric == Metric::Gpu).unwrap();
         let npu = readings.iter().find(|r| r.metric == Metric::Npu).unwrap();
         assert_eq!(gpu.text, "G --");
-        assert_eq!(npu.text, "N --");
+        assert_eq!(npu.text, "NPU --");
         assert_eq!(npu.tooltip(), "NPU: --");
+    }
+    #[test]
+    fn defaults_use_n_for_network_and_keep_npu_optional() {
+        let show = Show::default();
+        let readings = selected(&Metrics::default(), &show);
+        assert_eq!(
+            readings
+                .iter()
+                .map(|r| r.metric.short())
+                .collect::<Vec<_>>(),
+            vec!["C", "M", "G", "N"]
+        );
+        assert!(show.network);
+        assert!(!show.npu);
+        assert_eq!(Metric::Npu.short(), "NPU");
     }
     #[test]
     fn disk_space_is_per_drive_and_temperature_keeps_its_unit() {

@@ -15,9 +15,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, GetSystemMetrics, HICON, ICONINFO, SM_CXSMICON,
 };
 
-use crate::render::{
-    CPU_HUE, DISK_HUE, GPU_HUE, MEMORY_HUE, NETWORK_HUE, NPU_HUE, Shown, TEMP_HUE, rgb_parts,
-};
+use crate::readout::{self, Metric};
+use crate::render::{Shown, metric_hue, rgb_parts};
 use crate::sampler::Metrics;
 
 /// The accent blue of the fallback logo. It reads on a light taskbar and on a
@@ -155,29 +154,28 @@ fn icon_size() -> i32 {
 /// Disk space is left out on purpose: it is per drive, so it has no single
 /// value a bar could show.
 fn bars(metrics: &Metrics, shown: Shown) -> Vec<(&'static str, f32, &'static str, COLORREF)> {
-    let mut bars = Vec::with_capacity(7);
-    if shown.cpu {
-        bars.push(("CPU", metrics.cpu, "%", CPU_HUE));
-    }
-    if shown.memory {
-        bars.push(("MEM", metrics.memory, "%", MEMORY_HUE));
-    }
-    if shown.gpu {
-        bars.push(("GPU", metrics.gpu.unwrap_or(0.0), "%", GPU_HUE));
-    }
-    if shown.npu {
-        bars.push(("NPU", metrics.npu.unwrap_or(0.0), "%", NPU_HUE));
-    }
-    if shown.disk_activity {
-        bars.push(("DISK", metrics.disk, "%", DISK_HUE));
-    }
-    if shown.network {
-        bars.push(("NET", metrics.network.unwrap_or(0.0), "%", NETWORK_HUE));
-    }
-    if shown.temp {
-        bars.push(("TEMP", metrics.temp.unwrap_or(0.0), "\u{00B0}C", TEMP_HUE));
-    }
-    bars
+    readout::selected(metrics, &shown)
+        .into_iter()
+        .filter(|r| r.metric != Metric::DiskSpace)
+        .map(|reading| {
+            let label = match reading.metric {
+                Metric::Cpu => "CPU",
+                Metric::Memory => "MEM",
+                Metric::Gpu => "GPU",
+                Metric::Network => "NET",
+                Metric::Npu => "NPU",
+                Metric::Disk => "DISK",
+                Metric::Temperature => "TEMP",
+                Metric::DiskSpace => unreachable!(),
+            };
+            (
+                label,
+                reading.value.unwrap_or(0.0),
+                reading.metric.unit(),
+                metric_hue(reading.metric),
+            )
+        })
+        .collect()
 }
 
 /// The same list the icon draws, for the hover text.
@@ -320,6 +318,37 @@ pub fn logo_icon() -> HICON {
 #[cfg(test)]
 mod contrast_tests {
     use super::*;
+    #[test]
+    fn every_selection_changes_tray_count_and_order_with_the_window() {
+        for mask in 0u16..256 {
+            let mut selection = Shown {
+                cpu: false,
+                memory: false,
+                gpu: false,
+                npu: false,
+                disk_activity: false,
+                network: false,
+                temp: false,
+                disk_space: false,
+            };
+            for (index, metric) in Metric::ALL.into_iter().enumerate() {
+                if mask & (1 << index) != 0 {
+                    metric.toggle(&mut selection);
+                }
+            }
+            let metrics = Metrics::default();
+            let expected = readout::selected(&metrics, &selection)
+                .into_iter()
+                .filter(|r| r.metric != Metric::DiskSpace)
+                .count();
+            assert_eq!(bars(&metrics, selection).len(), expected);
+        }
+        let defaults = bars(&Metrics::default(), Shown::default());
+        assert_eq!(
+            defaults.iter().map(|bar| bar.0).collect::<Vec<_>>(),
+            vec!["CPU", "MEM", "GPU", "NET"]
+        );
+    }
     fn shown() -> Shown {
         Shown {
             cpu: true,
