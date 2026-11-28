@@ -169,10 +169,14 @@ fn read_order(text: &str) -> Order {
 /// Find `"key"` and return the text that follows its colon.
 fn value_after<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let quoted = format!("\"{key}\"");
-    let at = text.find(&quoted)?;
-    let rest = &text[at + quoted.len()..];
-    let colon = rest.find(':')?;
-    Some(rest[colon + 1..].trim_start())
+    // Metric names also occur as array values in `order`; only accept a key
+    // immediately followed by a colon, never an occurrence inside that array.
+    text.match_indices(&quoted).find_map(|(at, _)| {
+        text[at + quoted.len()..]
+            .trim_start()
+            .strip_prefix(':')
+            .map(str::trim_start)
+    })
 }
 
 fn read_bool(text: &str, key: &str) -> Option<bool> {

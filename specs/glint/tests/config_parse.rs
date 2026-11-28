@@ -46,6 +46,15 @@ fn custom_order_and_selection_survive_save_format() {
 }
 
 #[test]
+fn order_array_before_visibility_keys_does_not_override_selected_items() {
+    let config = Config::parse(
+        r#"{"order":["npu","network","cpu"],"cpu":false,"network":false,"npu":true}"#,
+    );
+    assert!(!config.show.cpu && !config.show.network && config.show.npu);
+    assert_eq!(Config::parse(&config.serialize()), config);
+}
+
+#[test]
 fn partial_duplicate_or_unknown_order_is_repaired_to_a_complete_permutation() {
     use glint::readout::Metric;
     let config = Config::parse(r#"{"order":["npu","npu","not-a-metric","cpu"]}"#);
