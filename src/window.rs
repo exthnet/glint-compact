@@ -27,15 +27,15 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
     DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, GetWindowRect,
-    HICON, HTCAPTION, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED, MF_GRAYED,
-    MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
-    PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SendMessageW, SetForegroundWindow, SetTimer,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WINDOW_STYLE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_NOTIFY,
-    WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    HICON, HTCAPTION, HWND_TOPMOST, IDC_ARROW, IsIconic, IsWindowVisible, KillTimer, LoadCursorW,
+    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PBT_APMRESUMEAUTOMATIC,
+    PBT_APMRESUMESUSPEND, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
+    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+    SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CONTEXTMENU,
+    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_TIMER,
+    WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, PWSTR, w};
 
@@ -88,6 +88,8 @@ pub struct App {
     layout: Layout,
     icon: HICON,
     visible: bool,
+    /// Pause Z-order maintenance while a popup menu is tracking mouse input.
+    menu_open: bool,
     /// True only between the drag that the user started and its end.
     ///
     /// `WM_EXITSIZEMOVE` also arrives for moves the app itself made, such as
@@ -144,9 +146,9 @@ impl App {
                 // Inspection mode lets desktop UI tools discover this otherwise
                 // taskbar-free tool window. Normal launches stay tray-only.
                 if std::env::args().any(|arg| arg == "--inspect-ui") {
-                    Default::default()
+                    WS_EX_TOPMOST
                 } else {
-                    WS_EX_TOOLWINDOW
+                    WS_EX_TOOLWINDOW | WS_EX_TOPMOST
                 },
                 class,
                 w!("Glint Compact"),
@@ -191,6 +193,7 @@ impl App {
             config,
             icon: crate::trayicon::logo_icon(),
             visible: false,
+            menu_open: false,
             dragging: false,
             taskbar_created: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
             dpi,
@@ -361,6 +364,10 @@ impl App {
         } else {
             self.show();
         }
+    }
+
+    fn maintain_topmost(&self) {
+        let _ = keep_topmost(self.window, self.visible, self.dragging || self.menu_open);
     }
 
     fn shown(&self) -> Shown {
@@ -602,6 +609,7 @@ impl App {
     // ----------------------------------------------------------- the tick ----
 
     fn poll(&mut self) {
+        self.maintain_topmost();
         self.metrics = self.sampler.tick();
         self.history.push(&self.metrics);
         self.update_tray();
@@ -757,6 +765,7 @@ impl App {
 
             // The menu needs the foreground, or it will not dismiss properly.
             let _ = SetForegroundWindow(self.window);
+            self.menu_open = true;
             let _ = TrackPopupMenu(
                 menu,
                 TPM_RIGHTBUTTON,
@@ -766,6 +775,7 @@ impl App {
                 self.window,
                 None,
             );
+            self.menu_open = false;
             let _ = DestroyMenu(menu);
         }
     }
@@ -900,6 +910,30 @@ pub fn run() -> windows::core::Result<()> {
     Ok(())
 }
 
+/// Reassert the topmost band without moving, resizing, showing or activating.
+/// OS-hidden/minimised windows and explicit Hide remain under user control.
+fn keep_topmost(window: HWND, wants_visible: bool, busy: bool) -> windows::core::Result<bool> {
+    if !wants_visible
+        || busy
+        || !unsafe { IsWindowVisible(window) }.as_bool()
+        || unsafe { IsIconic(window) }.as_bool()
+    {
+        return Ok(false);
+    }
+    unsafe {
+        SetWindowPos(
+            window,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        )?;
+    }
+    Ok(true)
+}
+
 /// Read the `App` back out of the window. Returns `None` before `start`
 /// finishes storing it, which happens for the first few messages.
 fn app_of(window: HWND) -> Option<&'static mut App> {
@@ -925,6 +959,7 @@ unsafe extern "system" fn window_proc(
         // Explorer restarted and dropped every icon. Add ours again.
         app.add_tray_icon();
         app.update_tray();
+        app.maintain_topmost();
         return LRESULT(0);
     }
 
@@ -1034,6 +1069,7 @@ unsafe extern "system" fn window_proc(
             let event = wparam.0 as u32;
             if event == PBT_APMRESUMEAUTOMATIC || event == PBT_APMRESUMESUSPEND {
                 let _ = app.sampler.rebuild();
+                app.maintain_topmost();
             }
             LRESULT(1)
         }
@@ -1180,5 +1216,105 @@ fn write_startup(exe: Option<&std::path::Path>) {
     }
     unsafe {
         let _ = RegCloseKey(key);
+    }
+}
+
+#[cfg(test)]
+mod topmost_tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetForegroundWindow, HWND_NOTOPMOST, WS_EX_NOACTIVATE, WS_VISIBLE,
+    };
+
+    struct TestWindow(HWND);
+    impl TestWindow {
+        fn new(visible: bool) -> windows::core::Result<Self> {
+            // Real owned test windows, offscreen and explicitly non-activating.
+            let style = WS_POPUP
+                | if visible {
+                    WS_VISIBLE
+                } else {
+                    Default::default()
+                };
+            unsafe {
+                CreateWindowExW(
+                    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                    w!("STATIC"),
+                    w!("Glint Compact topmost test"),
+                    style,
+                    -30000,
+                    -30000,
+                    4,
+                    4,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .map(Self)
+            }
+        }
+        fn topmost(&self) -> bool {
+            unsafe { GetWindowLongPtrW(self.0, GWL_EXSTYLE) & WS_EX_TOPMOST.0 as isize != 0 }
+        }
+    }
+    impl Drop for TestWindow {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = DestroyWindow(self.0);
+            }
+        }
+    }
+
+    #[test]
+    fn restores_real_topmost_state_without_activating_or_changing_bounds()
+    -> windows::core::Result<()> {
+        let window = TestWindow::new(true)?;
+        let mut before = RECT::default();
+        unsafe {
+            GetWindowRect(window.0, &mut before)?;
+        }
+        assert!(!window.topmost());
+        assert!(keep_topmost(window.0, true, false)?);
+        assert!(window.topmost());
+        assert_ne!(unsafe { GetForegroundWindow() }, window.0);
+        let mut after = RECT::default();
+        unsafe {
+            GetWindowRect(window.0, &mut after)?;
+        }
+        assert_eq!(
+            (before.left, before.top, before.right, before.bottom),
+            (after.left, after.top, after.right, after.bottom)
+        );
+        unsafe {
+            SetWindowPos(
+                window.0,
+                Some(HWND_NOTOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )?;
+        }
+        assert!(!window.topmost());
+        assert!(keep_topmost(window.0, true, false)?);
+        assert!(window.topmost());
+        Ok(())
+    }
+
+    #[test]
+    fn does_not_raise_or_show_hidden_or_busy_windows() -> windows::core::Result<()> {
+        for (visible, wants_visible, busy) in [
+            (false, true, false),
+            (true, false, false),
+            (true, true, true),
+        ] {
+            let window = TestWindow::new(visible)?;
+            assert!(!keep_topmost(window.0, wants_visible, busy)?);
+            assert!(!window.topmost());
+            assert_eq!(unsafe { IsWindowVisible(window.0) }.as_bool(), visible);
+        }
+        Ok(())
     }
 }

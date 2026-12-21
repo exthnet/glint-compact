@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Reassert topmost placement every visible update and after resume/Explorer restart, without changing focus, position or size. Pause maintenance during menus and dragging, and respect OS-hidden/minimised windows.
+
 ## 0.1.0
 
 First public compact fork, based on Cyronius/glint v0.4.1.
