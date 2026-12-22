@@ -5,6 +5,7 @@ fn position_scale_and_visibility_survive_save_format() {
     let config = Config {
         position: Some((-1200, 48)),
         ui_scale: 85,
+        always_on_top: false,
         order: Default::default(),
         show: glint::config::Show {
             memory: false,
@@ -20,6 +21,18 @@ fn corrupt_or_missing_preferences_keep_usable_defaults() {
         assert_eq!(Config::parse(text), Config::default());
     }
     assert_eq!(Config::parse("{\"x\": -200}").position, None);
+}
+
+#[test]
+fn topmost_preference_defaults_on_and_survives_restart() {
+    for text in ["{}", r#"{"alwaysOnTop":null}"#] {
+        assert!(Config::parse(text).always_on_top);
+    }
+    for enabled in [false, true] {
+        let config = Config::parse(&format!(r#"{{"alwaysOnTop":{enabled}}}"#));
+        assert_eq!(config.always_on_top, enabled);
+        assert_eq!(Config::parse(&config.serialize()), config);
+    }
 }
 
 #[test]

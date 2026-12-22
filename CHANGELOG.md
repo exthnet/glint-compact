@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add a persistent Always on top toggle to the window/tray context menu, enabled by default. Disabling it also stops periodic topmost maintenance.
 - Reassert topmost placement every visible update and after resume/Explorer restart, without changing focus, position or size. Pause maintenance during menus and dragging, and respect OS-hidden/minimised windows.
 
 ## 0.1.0

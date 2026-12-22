@@ -27,15 +27,16 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
     DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, GetWindowRect,
-    HICON, HTCAPTION, HWND_TOPMOST, IDC_ARROW, IsIconic, IsWindowVisible, KillTimer, LoadCursorW,
-    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PBT_APMRESUMEAUTOMATIC,
-    PBT_APMRESUMESUSPEND, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
-    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-    SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CONTEXTMENU,
-    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_TIMER,
-    WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    HICON, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IsIconic, IsWindowVisible,
+    KillTimer, LoadCursorW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG,
+    PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PostMessageW, PostQuitMessage, RegisterClassExW,
+    RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOOWNERZORDER, SWP_NOSIZE, SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_STYLE,
+    WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND,
+    WM_EXITSIZEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_PAINT,
+    WM_POWERBROADCAST, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, PWSTR, w};
 
@@ -71,6 +72,7 @@ const MENU_STARTUP: usize = 102;
 const MENU_RESET_POSITION: usize = 103;
 const MENU_EXIT: usize = 104;
 const MENU_HIDE: usize = 116;
+const MENU_ALWAYS_ON_TOP: usize = 117;
 const MENU_FIRST_ITEM: usize = 200;
 const MENU_RESET_ORDER: usize = 130;
 const MENU_FIRST_MOVE: usize = 400;
@@ -146,9 +148,13 @@ impl App {
                 // Inspection mode lets desktop UI tools discover this otherwise
                 // taskbar-free tool window. Normal launches stay tray-only.
                 if std::env::args().any(|arg| arg == "--inspect-ui") {
+                    Default::default()
+                } else {
+                    WS_EX_TOOLWINDOW
+                } | if config.always_on_top {
                     WS_EX_TOPMOST
                 } else {
-                    WS_EX_TOOLWINDOW | WS_EX_TOPMOST
+                    Default::default()
                 },
                 class,
                 w!("Glint Compact"),
@@ -367,7 +373,9 @@ impl App {
     }
 
     fn maintain_topmost(&self) {
-        let _ = keep_topmost(self.window, self.visible, self.dragging || self.menu_open);
+        if self.config.always_on_top {
+            let _ = keep_topmost(self.window, self.visible, self.dragging || self.menu_open);
+        }
     }
 
     fn shown(&self) -> Shown {
@@ -400,7 +408,7 @@ impl App {
         self.layout = self.wanted_layout();
     }
 
-    /// Move the window to `(x, y)` at the current layout size, on top.
+    /// Move the window to `(x, y)` at the current layout size and chosen Z-order band.
     fn apply_bounds(&self, x: i32, y: i32) {
         let mut bounds = RECT {
             left: 0,
@@ -422,7 +430,11 @@ impl App {
         unsafe {
             let _ = SetWindowPos(
                 self.window,
-                Some(HWND_TOPMOST),
+                Some(if self.config.always_on_top {
+                    HWND_TOPMOST
+                } else {
+                    HWND_NOTOPMOST
+                }),
                 x,
                 y,
                 bounds.right - bounds.left,
@@ -738,6 +750,12 @@ impl App {
             }
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
             let _ = AppendMenuW(menu, MF_STRING, MENU_HIDE, w!("Hide window"));
+            let _ = AppendMenuW(
+                menu,
+                ticked(self.config.always_on_top),
+                MENU_ALWAYS_ON_TOP,
+                w!("Always on top"),
+            );
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
             let _ = AppendMenuW(
                 menu,
@@ -811,6 +829,11 @@ impl App {
                 self.refresh_preferences();
             }
             MENU_HIDE => self.hide(),
+            MENU_ALWAYS_ON_TOP => {
+                self.config.always_on_top = !self.config.always_on_top;
+                let _ = set_topmost(self.window, self.config.always_on_top);
+                self.config.save();
+            }
             MENU_SIZE_SMALL | MENU_SIZE_NORMAL | MENU_SIZE_LARGE => {
                 self.config.ui_scale = match id {
                     MENU_SIZE_SMALL => 85,
@@ -920,10 +943,19 @@ fn keep_topmost(window: HWND, wants_visible: bool, busy: bool) -> windows::core:
     {
         return Ok(false);
     }
+    set_topmost(window, true)?;
+    Ok(true)
+}
+
+fn set_topmost(window: HWND, enabled: bool) -> windows::core::Result<()> {
     unsafe {
         SetWindowPos(
             window,
-            Some(HWND_TOPMOST),
+            Some(if enabled {
+                HWND_TOPMOST
+            } else {
+                HWND_NOTOPMOST
+            }),
             0,
             0,
             0,
@@ -931,7 +963,7 @@ fn keep_topmost(window: HWND, wants_visible: bool, busy: bool) -> windows::core:
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
         )?;
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Read the `App` back out of the window. Returns `None` before `start`
@@ -1223,7 +1255,7 @@ fn write_startup(exe: Option<&std::path::Path>) {
 mod topmost_tests {
     use super::*;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetForegroundWindow, HWND_NOTOPMOST, WS_EX_NOACTIVATE, WS_VISIBLE,
+        GWL_EXSTYLE, GetForegroundWindow, WS_EX_NOACTIVATE, WS_VISIBLE,
     };
 
     struct TestWindow(HWND);
@@ -1286,18 +1318,16 @@ mod topmost_tests {
             (before.left, before.top, before.right, before.bottom),
             (after.left, after.top, after.right, after.bottom)
         );
-        unsafe {
-            SetWindowPos(
-                window.0,
-                Some(HWND_NOTOPMOST),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            )?;
-        }
+        set_topmost(window.0, false)?;
         assert!(!window.topmost());
+        assert_ne!(unsafe { GetForegroundWindow() }, window.0);
+        unsafe {
+            GetWindowRect(window.0, &mut after)?;
+        }
+        assert_eq!(
+            (before.left, before.top, before.right, before.bottom),
+            (after.left, after.top, after.right, after.bottom)
+        );
         assert!(keep_topmost(window.0, true, false)?);
         assert!(window.topmost());
         Ok(())

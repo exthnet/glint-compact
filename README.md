@@ -51,8 +51,9 @@ The order is saved and restored after restarting, including the positions of hid
 | Right-click window/tray | Select items, size, startup, hide, reset position, or exit |
 | Small / Normal / Large | 85% / 100% / 125%, in addition to Windows display scaling |
 | Start with Windows | Toggle this user's login startup entry |
+| Always on top | Toggle topmost placement; saved across restarts, enabled by default. Turning it off also stops periodic topmost maintenance |
 
-Normal launches have no title bar or taskbar button. The window stays on top. The four-item default is 244 × 26 at 96 DPI; selecting more items changes its width. Readings update every second while the window is visible and every two seconds while hidden.
+Normal launches have no title bar or taskbar button. The window stays on top by default. The four-item default is 244 × 26 at 96 DPI; selecting more items changes its width. Readings update every second while the window is visible and every two seconds while hidden.
 
 ### Tray graphs
 

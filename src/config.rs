@@ -16,6 +16,7 @@ pub struct Config {
     pub show: Show,
     pub ui_scale: i32,
     pub order: Order,
+    pub always_on_top: bool,
 }
 
 /// Which measurements the window draws (GLINT-KPI-TOGGLE).
@@ -63,6 +64,7 @@ impl Default for Config {
             show: Show::default(),
             ui_scale: 100,
             order: Order::default(),
+            always_on_top: true,
         }
     }
 }
@@ -107,6 +109,7 @@ impl Config {
             show,
             ui_scale,
             order,
+            always_on_top: read_bool(text, "alwaysOnTop").unwrap_or(true),
         }
     }
 
@@ -144,8 +147,8 @@ impl Config {
             .collect::<Vec<_>>()
             .join(", ");
         text.push_str(&format!(
-            ",\n  \"uiScale\": {},\n  \"order\": [{}]\n}}\n",
-            self.ui_scale, order
+            ",\n  \"uiScale\": {},\n  \"order\": [{}],\n  \"alwaysOnTop\": {}\n}}\n",
+            self.ui_scale, order, self.always_on_top
         ));
         text
     }
